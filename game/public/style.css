@@ -18,9 +18,6 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .bubble .bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; }
 .bubble.late .bar i { background: var(--red); }
 @keyframes pop { from { transform: translate(-50%, -100%) scale(.4); } }
-#recipes { position: absolute; top: 8px; left: 28px; display: flex; gap: 6px; }
-.recipe { display: flex; align-items: center; height: 40px; padding: 0 6px 0 3px; background: var(--paper); border-radius: 8px; box-shadow: 0 3px 0 #0003; }
-.recipe img { width: 36px; height: 36px; } .recipe .s { width: 27px; height: 27px; } .recipe i { font-style: normal; opacity: .5; }
 #stats { position: absolute; top: 8px; right: 84px; display: flex; gap: 8px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #stats > div { height: 40px; background: var(--paper); border-radius: 8px; padding: 0 12px; box-shadow: 0 3px 0 #0003; }
 #day { display: block; font-size: 13px; line-height: 23px; }
@@ -29,7 +26,6 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 #stats #score { display: flex; align-items: center; gap: 6px; font-size: 20px; }
 .coin { display: inline-block; width: 15px; height: 15px; border-radius: 50%; background: var(--gold); box-shadow: inset 0 0 0 2px #c98a10; flex: none; }
 .coins { display: inline-flex; align-items: center; gap: 5px; font-weight: 800; }
-#recipes.many { gap: 4px; } #recipes.many .recipe { padding: 0 4px 0 1px; } #recipes.many .recipe img { width: 29px; height: 29px; } #recipes.many .recipe .s { width: 21px; height: 21px; }
 #pause { position: absolute; top: 8px; right: 28px; width: 48px; height: 40px; border-radius: 8px; background: var(--paper); box-shadow: 0 3px 0 #0003; }
 #pause i { display: inline-block; width: 5px; height: 17px; background: var(--ink); margin: 2px 2px 0; border-radius: 1px; }
 #toast { position: absolute; bottom: 26%; left: 50%; transform: translate(-50%, 0); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; text-align: center; max-width: 46vw; }
@@ -68,7 +64,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 #menu.menu header .coins { font-size: 22px; background: var(--paper); border-radius: 8px; padding: 5px 13px; box-shadow: 0 3px 0 #0003; }
 #menu.menu .go { min-height: 50px; } .go small { display: block; font-size: 12px; font-weight: 600; margin-top: -2px; }
 .version { position: absolute; right: 30px; top: 50px; font-size: 11px; opacity: .6; }
-.new { position: relative; } .new::after { content: ''; position: absolute; right: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--red); }
+.go.new { position: relative; } .new::after { content: ''; position: absolute; right: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--red); }
 .earned { font-size: 44px; } .earned .coin { width: 32px; height: 32px; }
 #panel p { font-size: 12px; opacity: .75; padding-top: 4px; } #panel .coins { font-size: 17px; } .chip .coins { font-size: 12px !important; gap: 3px; } .chip .coin { width: 11px; height: 11px; }
 .chip:disabled:not(.on) { opacity: .5; }
@@ -92,3 +88,17 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 footer .go { display: flex; align-items: center; gap: 8px; flex: none; }
 .flying { position: absolute; left: -9px; top: -9px; width: 19px; height: 19px; pointer-events: none; z-index: 3; }
 .gain { position: absolute; font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #8a5a10, 0 0 6px #8a5a10; pointer-events: none; z-index: 3; }
+#book { position: absolute; top: 8px; left: 28px; height: 40px; padding: 0 14px 0 10px; border-radius: 8px; background: var(--paper); font-weight: 800; box-shadow: 0 3px 0 #0003; display: flex; align-items: center; gap: 8px; }
+#book i { width: 20px; height: 24px; border-radius: 2px 5px 5px 2px; background: linear-gradient(90deg, #a83e2f 4px, var(--red) 4px); box-shadow: inset 0 -4px 0 #fff3df; }
+#book.new::after { left: auto; }
+#menu.book { background: #33283d99; padding: 10px 28px; color: var(--ink); }
+#pages { width: 100%; max-width: 780px; height: 100%; display: flex; background: var(--paper); border-radius: 12px; box-shadow: 0 0 0 6px #a83e2f, 0 8px 0 6px #0004; text-align: left; }
+#pages h2 { font-size: 21px; font-weight: 900; margin-right: auto; }
+.left { width: 38%; padding: 10px 14px; display: flex; flex-direction: column; gap: 3px; border-right: 2px solid #e2d5bb; box-shadow: inset -14px 0 14px -14px #0003; }
+.left button { flex: 1; min-height: 0; max-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: 8px; background: none; font-size: 14px; text-align: left; }
+.left button.on { background: #ffeebc; } .left button:disabled { opacity: .4; } .left img { width: 36px; height: 36px; } .left i { width: 36px; text-align: center; font-style: normal; font-weight: 900; font-size: 19px; }
+.right { flex: 1; min-width: 0; padding: 10px 18px; display: flex; flex-direction: column; justify-content: space-between; }
+.dish { display: flex; align-items: center; justify-content: center; gap: 14px; } .dish img { width: 124px; height: 124px; } .dish .coins { font-size: 22px; } .dish p { font-size: 14px; }
+.right ol { list-style: none; padding: 0; display: flex; gap: 8px; counter-reset: s; }
+.right li { counter-increment: s; position: relative; flex: 1; padding: 6px 6px 9px; border-radius: 10px; background: #f6ead0; font-size: 13px; line-height: 1.2; text-align: center; } .right li img { display: block; width: 58px; height: 58px; margin: 0 auto; }
+.right li::before { content: counter(s); position: absolute; left: 6px; top: 6px; width: 20px; height: 20px; line-height: 20px; border-radius: 50%; background: #a83e2f; color: #fff; font-size: 12px; font-weight: 800; }

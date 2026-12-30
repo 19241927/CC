@@ -1,12 +1,19 @@
 // Il bar: ricette, miglioramenti e arredi. Qui si aggiungono le novità.
 export const RECIPES = {
-  latte: { name: 'Ciotolina di latte', bowl: 'full', points: 5 },
-  fragola: { name: 'Latte alla fragola', bowl: 'strawberry', points: 9 },
-  miele: { name: 'Latte e miele', bowl: 'honey', points: 11 },
-  cappuccino: { name: 'Cappuccino di latte', bowl: 'foam', points: 14 },
-  sardine: { name: 'Sardine fresche', needs: ['sardine-raw'], points: 8 },
-  griglia: { name: 'Sardine alla griglia', needs: ['sardine-cooked'], points: 13 },
-  crostino: { name: 'Crostino di sardine', needs: ['bread-raw', 'sardine-chopped'], points: 18 },
+  latte: { name: 'Ciotolina di latte', bowl: 'full', points: 5,
+    steps: [['bowl-empty', 'Prendi una ciotolina'], ['bidone', 'Riempila al bidone']] },
+  fragola: { name: 'Latte alla fragola', bowl: 'strawberry', points: 9,
+    steps: [['latte', 'Riempi una ciotolina di latte'], ['fragola-ingrediente', 'Aggiungi lo sciroppo']] },
+  miele: { name: 'Latte e miele', bowl: 'honey', points: 11,
+    steps: [['latte', 'Riempi una ciotolina di latte'], ['miele-ingrediente', 'Aggiungi il miele']] },
+  cappuccino: { name: 'Cappuccino di latte', bowl: 'foam', points: 14,
+    steps: [['latte', 'Riempi una ciotolina di latte'], ['montalatte', 'Mettila nel montalatte e aspetta la schiuma']] },
+  sardine: { name: 'Sardine fresche', needs: ['sardine-raw'], points: 8,
+    steps: [['piatto', 'Prendi un piatto'], ['sardine-raw', 'Mettici le sardine']] },
+  griglia: { name: 'Sardine alla griglia', needs: ['sardine-cooked'], points: 13,
+    steps: [['sardine-raw', 'Prendi una sardina'], ['fornello', 'Cuocila sulla griglia'], ['piatto', 'Raccoglila con un piatto']] },
+  crostino: { name: 'Crostino di sardine', needs: ['bread-raw', 'sardine-chopped'], points: 18,
+    steps: [['sardine-raw', 'Prendi una sardina'], ['tagliere', 'Tagliala sul tagliere'], ['piatto', 'Raccoglila con un piatto'], ['bread-raw', 'Aggiungi il pane']] },
 };
 
 // L'albero: ogni ramo si compra da sinistra a destra.

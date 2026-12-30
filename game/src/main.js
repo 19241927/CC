@@ -51,9 +51,8 @@ function makeIcons() {
   cam.position.set(0.25, 0.95, 1.15); cam.lookAt(0, 0.14, 0);
   for (const [type, state] of [['bowl', 'empty'], ['sardine', 'raw'], ['sardine', 'cooked'], ['sardine', 'chopped'], ['bread', 'raw']]) icons[`${type}-${state}`] = snapshot(itemModel({ type, state }));
   for (const [k, r] of Object.entries(RECIPES)) icons[k] = snapshot(itemModel(r.bowl ? { type: 'bowl', state: r.bowl } : { type: 'plate', contents: r.needs }));
-  for (const k of ['fragola-ingrediente', 'miele-ingrediente', ...Object.keys(UPGRADES)]) icons[k] ??= snapshot(iconModel(k));
+  for (const k of ['piatto', 'fornello', 'tagliere', 'bidone', 'montalatte', 'fragola-ingrediente', 'miele-ingrediente', ...Object.keys(UPGRADES)]) icons[k] ??= snapshot(iconModel(k));
 }
-const madeOf = { latte: ['bowl-empty'], fragola: ['latte', 'fragola-ingrediente'], miele: ['latte', 'miele-ingrediente'], cappuccino: ['latte', 'montalatte'] };
 
 function progressBar() {
   const g = new THREE.Group();
@@ -98,6 +97,7 @@ function load() {
   world.add(ring);
   const seats = game.tiles.filter((t) => t.kind === 'D');
   world.add(roomModel(game.w, seats.map((t) => t.x), seats[0].z, style, cafe.decor));
+  for (const old of [chef, helper, ...[...cats.values()].map((v) => v.cat)]) old?.dispose();
   chef = catModel({ ...myLook, shoes: cafe.owned.includes('scarpette') });
   gesture = null;
   cats.clear();
@@ -108,9 +108,6 @@ function load() {
   shown = 0;
   puffs = [];
   $('orders').innerHTML = '';
-  const all = [...plan.drinks, ...plan.foods], menu = all.length > 5 ? all.slice(1) : all; // il latte ormai lo sai fare
-  $('recipes').className = menu.length > 4 ? 'many' : '';
-  $('recipes').innerHTML = menu.map((k) => `<div class="recipe"><img src="${icons[k]}" alt="${RECIPES[k].name}"><i>=</i>${(madeOf[k] ?? RECIPES[k].needs).map((n) => `<img class="s" src="${icons[n]}" alt="">`).join('')}</div>`).join('');
   resize();
 }
 
@@ -174,11 +171,11 @@ function puff(x, y, z, color, n = 5) {
 // Movimenti comuni a barista e clienti; restituisce l'oscillazione del passo.
 function animate(cat, who, moving, dt) {
   const id = who.id ?? 0, walk = moving ? Math.sin(clock * 14 + id) : 0;
-  cat.group.position.set(who.x, 0, who.z);
+  cat.group.position.set(who.x, Math.abs(walk) * 0.05, who.z);
   let diff = Math.atan2(who.dx, who.dz) - cat.group.rotation.y;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   cat.group.rotation.y += diff * Math.min(1, dt * 14);
-  cat.body.position.y = Math.abs(walk) * 0.05 + Math.sin(clock * 2.6 + id) * 0.006;
+  cat.body.position.y = Math.sin(clock * 2.6 + id) * 0.005; // respira
   cat.body.rotation.set(moving ? 0.08 : 0, 0, walk * 0.05);
   cat.head.rotation.set(0, 0, Math.sin(clock * 1.7 + id * 2) * 0.05);
   cat.tail.rotation.y = Math.sin(clock * 3.2 + id) * 0.55;
@@ -246,7 +243,9 @@ function drawChef(dt, target) {
     chef.body.rotation.x += out * 0.3;
     for (const i of [0, 1]) if (!c.held || i !== (chef.want > 0 ? 1 : 0)) moveHand(chef, i, (i ? 1 : -1) * 0.13, 0.55 + out * 0.4, 0.15 + out * 0.42, 0.6);
   } else if (g === 'happy' || g === 'scared') {
-    chef.body.position.y += Math.abs(Math.sin(p * Math.PI * (g === 'happy' ? 2 : 1))) * 0.24;
+    const up = Math.abs(Math.sin(p * Math.PI * (g === 'happy' ? 2 : 1)));
+    chef.group.position.y += up * 0.3; // salta tutto intero, con le gambe raccolte
+    chef.legs.forEach((l, i) => { l.rotation.x = (i ? 0.5 : -0.5) * up; });
     if (!c.held) for (const i of [0, 1]) moveHand(chef, i, (i ? 1 : -1) * 0.36, 1.12, 0.12, 0.5);
   } else if (g === 'no') chef.head.rotation.y = Math.sin(p * Math.PI * 4) * 0.45;
 }
@@ -262,7 +261,7 @@ const act = (type, time) => { gesture = { type, time, left: time }; };
 
 const spot = new THREE.Vector3();
 function drawCustomers(dt) {
-  for (const [id, v] of cats) if (!game.customers.some((c) => c.id === id)) { v.cat.group.removeFromParent(); for (const s of v.slots) s.model?.removeFromParent(); cats.delete(id); }
+  for (const [id, v] of cats) if (!game.customers.some((c) => c.id === id)) { v.cat.group.removeFromParent(); v.cat.dispose(); for (const s of v.slots) s.model?.removeFromParent(); cats.delete(id); }
   for (const c of game.customers) {
     let v = cats.get(c.id);
     if (!v) {
@@ -299,7 +298,7 @@ function drawCustomers(dt) {
     } else if (waiting) for (const i of [0, 1]) moveHand(cat, i, (i ? 1 : -1) * 0.2, 0.62, 0.38, k);
     else {
       for (const i of [0, 1]) relaxed(cat, i, walk, k);
-      if (c.state === 'leaving') { if (c.happy) cat.body.position.y *= 2.4; else cat.head.rotation.x = 0.35; }
+      if (c.state === 'leaving') { if (c.happy) cat.group.position.y *= 2.6; else cat.head.rotation.x = 0.35; }
     }
     v.slots.forEach((slot, i) => {
       let item = c.state === 'leaving' ? null : c.got[i];
@@ -491,7 +490,7 @@ function menu() {
   load();
   setMode('menu', `<header><h1>Miao Bar</h1>${coins(cafe.coins)}</header><div class="row">
     <button class="go" data-play>Apri il bar<small>Giorno ${cafe.day}</small></button>
-    <button class="go alt${affordable() ? ' new' : ''}" data-tree>Migliora</button><button class="go alt" data-decor>Arreda</button><button class="go alt" data-cat>Il mio gattino</button></div>
+    <button class="go alt${affordable() ? ' new' : ''}" data-tree>Migliora</button><button class="go alt" data-decor>Arreda</button><button class="go alt" data-book>Ricette</button><button class="go alt" data-cat>Il mio gattino</button></div>
     <small class="version">Versione 1.${VERSION}</small>`);
 }
 const affordable = () => Object.keys(UPGRADES).some((id) => canBuy(cafe, id));
@@ -512,6 +511,22 @@ function tree() {
     <footer><p><b>${u.name}</b> ${u.text}</p>${why ? `<em>${why}</em>` : `<button class="go" data-buy="${chosen}">Compra ${coins(u.cost)}</button>`}</footer>`);
 }
 
+// ---------- libro delle ricette ----------
+let page = 'latte', bookFrom = 'menu';
+function book(open = page) {
+  if (mode !== 'book') bookFrom = mode; // si apre dal menu o durante la giornata, che intanto si ferma
+  const { drinks, foods } = game.plan, known = [...drinks, ...foods];
+  page = known.includes(open) ? open : 'latte';
+  const rec = RECIPES[page];
+  $('book').classList.remove('new');
+  setMode('book', `<div id="pages"><div class="left"><h2>Ricette</h2>${Object.entries(RECIPES).map(([k, x]) => (known.includes(k)
+    ? `<button data-page="${k}" class="${k === page ? 'on' : ''}"><img src="${icons[k]}" alt="">${x.name}</button>` : '<button disabled><i>?</i>Da scoprire</button>')).join('')}</div>
+    <div class="right"><header><h2>${rec.name}</h2><button class="go" data-shut>Chiudi</button></header>
+    <div class="dish"><img src="${icons[page]}" alt=""><p>${coins(rec.points)}<br>Si serve ${rec.needs ? 'ai tavolini' : 'al bancone'}</p></div>
+    <ol>${rec.steps.map(([icon, text]) => `<li><img src="${icons[icon]}" alt="">${text}</li>`).join('')}</ol></div></div>`);
+}
+function shutBook() { if (bookFrom === 'menu') menu(); else setMode('play'); }
+
 // ---------- arredi ----------
 function decorate() {
   load();
@@ -529,7 +544,7 @@ lights(studio);
 box(studio, 2.2, 0.2, 2.2, '#e0a87c', 0, -0.1, 0);
 let model, turn = 0.35, drag = null, moodTime = 0;
 function dress() {
-  model?.group.removeFromParent();
+  model?.group.removeFromParent(); model?.dispose();
   model = catModel(myLook);
   studio.add(model.group);
   moodTime = 0.9;
@@ -539,7 +554,7 @@ function drawStudio(dt) {
   animate(model, { x: 0, z: 0, dx: Math.sin(turn), dz: Math.cos(turn) }, false, dt);
   moodTime -= dt;
   const hop = moodTime > 0;
-  if (hop) model.body.position.y += Math.abs(Math.sin(moodTime * 7)) * 0.12;
+  if (hop) { const up = Math.abs(Math.sin(moodTime * 7)); model.group.position.y += up * 0.15; model.legs.forEach((l, i) => { l.rotation.x = (i ? 0.4 : -0.4) * up; }); }
   for (const i of [0, 1]) {
     if (hop) moveHand(model, i, (i ? 1 : -1) * 0.38, 1.05, 0.12, Math.min(1, dt * 14));
     else if (i && clock % 6 < 1.5) moveHand(model, 1, 0.42 + Math.sin(clock * 14) * 0.08, 1.1, 0.12, Math.min(1, dt * 14));
@@ -570,6 +585,9 @@ function play() {
   load();
   setMode('play');
   hints = cafe.day === 1 ? ['Riempi una ciotolina di latte e portala al gattino seduto al bancone!'] : cafe.news.map((id) => UPGRADES[id].hint).filter(Boolean);
+  const learnt = cafe.news.find((id) => RECIPES[id]) ?? (cafe.news.includes('montalatte') ? 'cappuccino' : null);
+  if (learnt) page = learnt; // il libro si apre sulla ricetta nuova
+  $('book').classList.toggle('new', !!learnt || cafe.day === 1);
   cafe.news = [];
   store();
   $('day').textContent = `Giorno ${cafe.day}`;
@@ -595,6 +613,9 @@ $('menu').addEventListener('click', (e) => {
   if (!b || b.disabled) return;
   if ('play' in b.dataset) play();
   else if ('close' in b.dataset) finish();
+  else if ('book' in b.dataset) book();
+  else if (b.dataset.page) { tone(520, 0.06, 'triangle', 0.08, 640); book(b.dataset.page); }
+  else if ('shut' in b.dataset) shutBook();
   else if ('tree' in b.dataset) { chosen = null; tree(); }
   else if (b.dataset.node) { chosen = b.dataset.node; tone(620, 0.05, 'triangle', 0.08); tree(); }
   else if (b.dataset.buy) { if (buy(cafe, b.dataset.buy)) { store(); [660, 880, 1100, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.12, f, i * 0.08)); } tree(); }
@@ -616,9 +637,10 @@ $('menu').addEventListener('click', (e) => {
   else menu();
 });
 $('pause').addEventListener('click', pause);
+$('book').addEventListener('click', () => { if (mode === 'play') book(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 // Chiamata dal tasto Indietro di Android: true = gestito dal gioco.
-window.onAndroidBack = () => { if (mode === 'menu') return false; if (mode === 'play') pause(); else menu(); return true; };
+window.onAndroidBack = () => { if (mode === 'menu') return false; if (mode === 'play') pause(); else if (mode === 'pause') setMode('play'); else if (mode === 'book') shutBook(); else menu(); return true; };
 
 // Un aggiornamento scaricato può ricaricare il gioco solo dal menu.
 window.canReload = () => mode === 'menu';
@@ -670,4 +692,4 @@ renderer.setAnimationLoop((now) => {
   }
   draw(dt);
 });
-window.__bar = { cafe, get game() { return game; }, play, menu, tree, decorate, finish };
+window.__bar = { cafe, get game() { return game; }, play, menu, tree, decorate, book, finish };

@@ -1,5 +1,6 @@
 // Modelli low poly, costruiti tutti con forme semplici.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const mats = {};
 export const mat = (color, extra) => (mats[color + (extra ? JSON.stringify(extra) : '')] ??=
@@ -134,6 +135,9 @@ export function stationModel(kind, counter = '#8a5a3c', cushions = false) {
 export function iconModel(id) {
   const g = new THREE.Group(), part = (kind, k, y) => { const m = stationModel(kind); if ('KRHM'.includes(kind)) m.remove(...m.children.slice(0, 2)); m.scale.setScalar(k); m.position.y = y; g.add(m); };
   if (id === 'bidone') part('K', 0.62, -0.5);
+  else if (id === 'fornello') part('S', 0.46, -0.1);
+  else if (id === 'tagliere') part('C', 0.46, -0.1);
+  else if (id === 'piatto') g.add(itemModel({ type: 'plate', contents: [] }));
   else if (id === 'montalatte') part('M', 0.58, -0.46);
   else if (id === 'aiutante') { const c = catModel(HELPER_LOOK).group; c.scale.setScalar(0.34); g.add(c); }
   else if (id === 'fragola-ingrediente') part('R', 0.7, -0.54);
@@ -215,77 +219,120 @@ export function moveHand(cat, i, x, y, z, k = 1) {
   arm.sleeve.position.y = -len * 0.25; arm.fur.position.y = -len * 0.7; arm.paw.position.y = -len;
 }
 
+// Forme morbide per i gattini: molte facce e ombre sfumate, niente spigoli.
+const SOFT = { flatShading: false, roughness: 0.9 };
+const softBall = (p, r, c, x, y, z) => { const n = r > 0.12 ? 28 : r > 0.05 ? 16 : 10; return add(p, geo(`sb${r}`, () => new THREE.SphereGeometry(r, n, Math.round(n * 0.7))), c, x, y, z, SOFT); };
+const softCyl = (p, r1, r2, h, c, x, y, z) => add(p, geo(`sc${r1},${r2},${h}`, () => new THREE.CylinderGeometry(r1, r2, h, 18)), c, x, y, z, SOFT);
+const lathe = (p, key, points, c, x, y, z, from = 0, arc = Math.PI * 2) => add(p, geo(key, () => new THREE.LatheGeometry(new THREE.CatmullRomCurve3(points.map(([a, b]) => new THREE.Vector3(a, b, 0))).getPoints(16).map((v) => new THREE.Vector2(Math.max(0, v.x), v.y)), 24, from, arc)), c, x, y, z, { ...SOFT, side: THREE.DoubleSide });
+const tube = (p, key, points, radius, c) => add(p, geo(key, () => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map((v) => new THREE.Vector3(...v))), 20, radius, 12)), c, 0, 0, 0, SOFT);
+
+// Unisce i pezzi fermi di un gruppo in un solo oggetto colorato: molto meno lavoro per il telefono.
+const bakedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+function bake(group) {
+  const parts = group.children.filter((o) => o.isMesh);
+  if (!parts.length) return null;
+  const merged = mergeGeometries(parts.map((m) => {
+    m.updateMatrix();
+    const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrix), { color } = m.material;
+    if (m.material.flatShading) g.computeVertexNormals();
+    g.deleteAttribute('uv');
+    const n = g.attributes.position.count, colors = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) color.toArray(colors, i * 3);
+    return g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  }));
+  group.remove(...parts);
+  const mesh = new THREE.Mesh(merged, bakedMat);
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(mesh);
+  return merged;
+}
+
 // Un gattino in piedi, con braccia e gambe che si muovono.
 export function catModel(look) {
   const { coat, eyes: iris, socks, shirt, apron, extra, shoes } = look;
   const { fur, pattern, dark, light, second = dark } = COATS[coat];
-  const tip = pattern === 'plain' || pattern === 'tuxedo' ? fur : dark;
+  const tip = pattern === 'plain' || pattern === 'tuxedo' ? fur : dark, trousers = apron ? '#4d4a66' : shirt;
   const limb = pattern === 'siamese' ? dark : fur, paws = socks === 'white' || pattern === 'tuxedo' ? '#faf6ee' : limb;
   const g = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
+  const ball = softBall, cyl = softCyl;
 
   const legs = [-1, 1].map((s) => {
-    const l = new THREE.Group(); l.position.set(s * 0.105, 0.36, 0);
-    cyl(l, 0.09, 0.075, 0.3, 7, apron ? '#4d4a66' : shirt, 0, -0.14, 0);
-    const foot = ball(l, 0.09, shoes ? '#e8503a' : paws, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
+    const l = new THREE.Group(); l.position.set(s * 0.1, 0.36, 0);
+    cyl(l, 0.095, 0.08, 0.28, trousers, 0, -0.13, 0); ball(l, 0.095, trousers, 0, 0, 0);
+    ball(l, 0.09, shoes ? '#e8503a' : paws, 0, -0.295, 0.035).scale.set(1, 0.72, 1.35);
     g.add(l); return l;
   });
-  cyl(body, 0.14, 0.2, 0.42, 9, shirt, 0, 0.54, 0);
-  cyl(body, 0.2, 0.18, 0.08, 9, apron ? '#4d4a66' : shirt, 0, 0.35, 0);
-  const tail = new THREE.Group(); tail.position.set(0, 0.4, -0.16);
-  [[0, -0.07, 0.058], [0.06, -0.17, 0.058], [0.16, -0.23, 0.056], [0.27, -0.24, 0.054], [0.37, -0.2, 0.052]].forEach(([y, z, r], i) => ball(tail, r, i > 2 || (pattern === 'stripes' && i === 1) ? tip : fur, 0, y, z));
-  body.add(tail);
+  lathe(body, 'torso', [[0, 0.3], [0.13, 0.31], [0.205, 0.38], [0.2, 0.5], [0.165, 0.62], [0.125, 0.72], [0, 0.78]], shirt, 0, 0, 0);
+  if (apron) lathe(body, 'cintura', [[0.12, 0.3], [0.19, 0.33], [0.212, 0.38], [0.21, 0.42]], trousers, 0, 0, 0);
+
+  // Coda in un pezzo unico, che finisce arrotondata.
+  const tail = new THREE.Group(); tail.position.set(0, 0.4, -0.15);
+  tube(tail, 'coda', [[0, 0, 0.03], [0, -0.02, -0.1], [0, 0.05, -0.21], [0, 0.19, -0.25], [0, 0.31, -0.215]], 0.052, fur);
+  tube(tail, 'punta', [[0, 0.29, -0.223], [0, 0.35, -0.195], [0, 0.42, -0.14]], 0.053, tip);
+  ball(tail, 0.053, tip, 0, 0.42, -0.14);
+  if (pattern === 'stripes') tube(tail, 'anello', [[0, 0.13, -0.243], [0, 0.17, -0.25], [0, 0.21, -0.249]], 0.0545, dark);
+
   const arms = [-1, 1].map((s) => {
-    const group = new THREE.Group(); group.position.set(s * 0.16, 0.7, 0);
-    const sleeve = cyl(group, 0.065, 0.07, ARM * 0.55, 7, shirt, 0, 0, 0);
-    const f = cyl(group, 0.05, 0.05, ARM * 0.6, 7, limb, 0, 0, 0);
-    const paw = ball(group, 0.075, paws, 0, 0, 0);
+    const group = new THREE.Group(); group.position.set(s * 0.15, 0.68, 0);
+    ball(group, 0.07, shirt, 0, 0, 0);
+    const sleeve = cyl(group, 0.07, 0.066, ARM * 0.55, shirt, 0, 0, 0);
+    const f = cyl(group, 0.052, 0.052, ARM * 0.6, limb, 0, 0, 0);
+    const paw = ball(group, 0.077, paws, 0, 0, 0);
     body.add(group);
     return { group, sleeve, fur: f, paw, hand: new THREE.Vector3(s * 0.27, 0.42, 0.04) };
   });
 
-  head.position.y = 1.04;
-  const skull = ball(head, 0.33, fur, 0, 0, 0, 2); skull.scale.set(1.1, 0.93, 0.98);
+  head.position.y = 1.05;
+  ball(head, 0.34, fur, 0, 0, 0).scale.set(1.13, 0.94, 0.98);
   const eyes = [];
   for (const s of [-1, 1]) {
-    const patch = pattern === 'siamese' || pattern === 'patches', tint = s < 0 ? dark : second;
-    const ear = cone(head, 0.13, 0.25, 4, patch ? tint : fur, s * 0.21, 0.33, 0); ear.rotation.set(0, Math.PI / 4, -s * 0.28); ear.scale.z = 0.8;
-    const inner = cone(head, 0.07, 0.14, 4, '#f2a3a0', s * 0.205, 0.31, 0.06); inner.rotation.set(0.1, Math.PI / 4, -s * 0.28);
-    if (pattern === 'siamese' || (pattern === 'patches' && s < 0)) { const p = ball(head, 0.13, dark, s * 0.15, 0.02, 0.215); p.scale.set(1, 1.15, 0.6); }
-    const eye = new THREE.Group(); eye.position.set(s * 0.145, 0.01, 0.295); head.add(eye);
-    const e = ball(eye, 0.058, iris, 0, 0, 0); e.scale.set(0.85, 1.35, 0.5);
-    if (iris !== '#2b2430') { const p = ball(eye, 0.034, '#2b2430', 0, 0, 0.017); p.scale.set(0.8, 1.5, 0.5); }
-    ball(eye, 0.018, '#ffffff', 0.018, 0.035, 0.034, 0);
+    const tint = pattern === 'siamese' || pattern === 'patches' ? (s < 0 ? dark : second) : fur;
+    // Orecchie a punta morbida.
+    const ear = lathe(head, 'orecchio', [[0.07, -0.2], [0.13, -0.13], [0.15, -0.05], [0.135, 0.02], [0.085, 0.13], [0.035, 0.21], [0, 0.225]], tint, s * 0.215, 0.23, 0); ear.rotation.z = -s * 0.36; ear.scale.z = 0.55;
+    const inner = lathe(head, 'interno', [[0.095, -0.03], [0.08, 0.03], [0.045, 0.11], [0, 0.155]], '#f4aaa8', s * 0.215, 0.235, 0.042); inner.rotation.z = -s * 0.36; inner.scale.z = 0.45;
+    if (pattern === 'patches' && s < 0) ball(head, 0.13, dark, s * 0.155, 0.0, 0.222).scale.set(1, 1.12, 0.62);
+    if (pattern === 'siamese') ball(head, 0.11, dark, s * 0.13, -0.015, 0.236).scale.set(1.05, 1, 0.62);
+    const eye = new THREE.Group(); eye.position.set(s * 0.15, -0.005, 0.3); eye.rotation.y = s * 0.3; head.add(eye);
+    ball(eye, 0.068, '#2b2430', 0, 0, 0).scale.set(0.88, 1.25, 0.42);
+    if (iris !== '#2b2430') { ball(eye, 0.06, iris, 0, -0.004, 0.009).scale.set(0.86, 1.22, 0.42); ball(eye, 0.042, '#1f1a24', 0, 0, 0.021).scale.set(0.82, 1.35, 0.4); }
+    ball(eye, 0.02, '#ffffff', 0.017, 0.034, 0.036).scale.z = 0.5; ball(eye, 0.01, '#ffffff', -0.018, -0.03, 0.036).scale.z = 0.5;
     eyes.push(eye);
-    const cheek = ball(head, 0.045, '#f5a9a0', s * 0.235, -0.09, 0.235); cheek.scale.z = 0.4;
-    for (const y of [-0.05, -0.1]) box(head, 0.16, 0.012, 0.012, '#fff8ea', s * 0.36, y, 0.2).rotation.z = s * (y + 0.075) * 3;
-    const m = ball(head, 0.075, light, s * 0.05, -0.1, 0.29); m.scale.set(1, 0.8, 0.7);
+    ball(head, 0.05, '#f7aca6', s * 0.245, -0.1, 0.225).scale.set(1.1, 0.7, 0.45);
+    for (const y of [-0.055, -0.1]) { const w = cyl(head, 0.005, 0.005, 0.17, '#fff8ea', s * 0.37, y, 0.2); w.rotation.z = Math.PI / 2 + s * (y + 0.077) * 4; }
+    ball(head, 0.07, light, s * 0.043, -0.105, 0.293).scale.set(1, 0.78, 0.72);
+    const smile = add(head, geo('sorriso', () => new THREE.TorusGeometry(0.03, 0.006, 6, 12, Math.PI)), pattern === 'siamese' ? '#d8b59c' : '#4a3440', s * 0.029, -0.108, 0.343, SOFT); smile.rotation.z = Math.PI;
   }
-  ball(head, 0.03, '#e8706a', 0, -0.055, 0.345, 0);
-  if (pattern === 'stripes') for (const x of [-0.08, 0, 0.08]) box(head, 0.035, 0.03, 0.13, dark, x, 0.295 - Math.abs(x) * 0.3, 0.11).rotation.x = 0.4;
-  if (pattern === 'patches') { const p = ball(head, 0.19, second, 0.15, 0.15, -0.05); p.scale.set(1, 0.9, 1); }
-  if (pattern === 'tuxedo') { const p = ball(head, 0.1, light, 0, 0.06, 0.262); p.scale.set(0.5, 1.6, 0.5); }
+  if (pattern === 'siamese') ball(head, 0.17, dark, 0, -0.075, 0.2).scale.set(1.12, 0.86, 0.79); // mascherina
+  ball(head, 0.028, '#ec7f83', 0, -0.066, 0.35).scale.set(1.15, 0.8, 0.7);
+  if (pattern === 'stripes') for (const x of [-0.085, 0, 0.085]) { const m = ball(head, 0.06, dark, x, 0.232 - Math.abs(x) * 0.3, 0.212); m.scale.set(0.36, 0.3, 1.3); m.rotation.x = 0.95; }
+  if (pattern === 'patches') ball(head, 0.2, second, 0.16, 0.135, -0.03).scale.set(1, 0.92, 1);
+  if (pattern === 'tuxedo') ball(head, 0.1, light, 0, 0.04, 0.268).scale.set(0.5, 1.6, 0.6);
 
   if (apron) {
-    box(body, 0.25, 0.2, 0.04, apron, 0, 0.6, 0.155).rotation.x = -0.12; box(body, 0.33, 0.24, 0.05, apron, 0, 0.4, 0.19);
-    box(body, 0.14, 0.07, 0.03, '#fff3df', 0, 0.42, 0.22);
-    if (extra !== 'scarf') for (const s of [-1, 1]) { const b = cone(body, 0.05, 0.09, 4, '#e8706a', s * 0.05, 0.71, 0.17); b.rotation.z = s * Math.PI / 2; }
+    // Grembiule avvolto attorno al corpo.
+    lathe(body, 'grembiule', [[0.2, 0.27], [0.222, 0.36], [0.218, 0.48]], apron, 0, 0, 0, -1.15, 2.3);
+    lathe(body, 'pettorina', [[0.216, 0.47], [0.19, 0.58], [0.158, 0.67]], apron, 0, 0, 0, -0.62, 1.24);
+    ball(body, 0.05, '#fff3df', 0, 0.39, 0.222).scale.set(1.35, 0.8, 0.3);
+    if (extra !== 'scarf') { for (const s of [-1, 1]) ball(body, 0.045, '#e8706a', s * 0.045, 0.715, 0.15).scale.set(1.1, 0.75, 0.5); ball(body, 0.022, '#c9504c', 0, 0.715, 0.168); }
   }
   const hat = apron || shirt;
-  if (extra === 'beret') { cyl(head, 0.19, 0.2, 0.07, 9, hat, 0, 0.33, -0.02); cyl(head, 0.13, 0.19, 0.08, 9, hat, 0, 0.4, -0.02); ball(head, 0.035, hat, 0, 0.46, -0.02, 0); }
-  else if (extra === 'cap') { cyl(head, 0.17, 0.23, 0.13, 9, hat, 0, 0.33, 0); box(head, 0.28, 0.03, 0.2, hat, 0, 0.285, 0.22); }
-  else if (extra === 'scarf') { cyl(body, 0.18, 0.2, 0.09, 9, '#e8706a', 0, 0.73, 0); box(body, 0.09, 0.2, 0.05, '#e8706a', 0.1, 0.62, 0.19); }
-  else if (extra === 'glasses') { for (const s of [-1, 1]) add(head, geo('lens', () => new THREE.TorusGeometry(0.085, 0.014, 5, 10)), '#2b2430', s * 0.145, 0.01, 0.335).castShadow = false; box(head, 0.1, 0.02, 0.02, '#2b2430', 0, 0.02, 0.35); }
-  else if (extra === 'bow') for (const s of [-1, 1]) { const b = cone(head, 0.08, 0.13, 4, '#e8706a', 0.17 + s * 0.065, 0.33, 0.14); b.rotation.z = s * Math.PI / 2; }
-  else if (extra === 'flower') { for (let i = 0; i < 5; i++) ball(head, 0.045, i % 2 ? '#f7b7cd' : '#ffffff', 0.2 + Math.cos(i * 1.257) * 0.06, 0.27 + Math.sin(i * 1.257) * 0.06, 0.18, 0); ball(head, 0.04, '#f0b93f', 0.2, 0.27, 0.2, 0); }
+  if (extra === 'beret') { ball(head, 0.21, hat, 0.03, 0.335, -0.02).scale.set(1.05, 0.42, 1.05); ball(head, 0.028, hat, 0.03, 0.435, -0.02); }
+  else if (extra === 'cap') { ball(head, 0.21, hat, 0, 0.28, 0).scale.set(1.05, 0.72, 1.05); ball(head, 0.16, hat, 0, 0.275, 0.2).scale.set(1, 0.14, 0.9); }
+  else if (extra === 'scarf') { const t = add(body, geo('sciarpa', () => new THREE.TorusGeometry(0.135, 0.05, 10, 24)), '#e8706a', 0, 0.72, 0, SOFT); t.rotation.x = Math.PI / 2; ball(body, 0.055, '#e8706a', 0.09, 0.62, 0.17).scale.set(0.9, 1.9, 0.5); }
+  else if (extra === 'glasses') { for (const s of [-1, 1]) add(head, geo('lens', () => new THREE.TorusGeometry(0.092, 0.012, 8, 24)), '#2b2430', s * 0.15, -0.005, 0.345, SOFT); cyl(head, 0.01, 0.01, 0.12, '#2b2430', 0, 0.01, 0.36).rotation.z = Math.PI / 2; }
+  else if (extra === 'bow') { for (const s of [-1, 1]) { const b = ball(head, 0.075, '#e8706a', 0.19 + s * 0.07, 0.31, 0.13); b.scale.set(1.1, 0.8, 0.5); b.rotation.z = s * 0.35; } ball(head, 0.035, '#c9504c', 0.19, 0.31, 0.15); }
+  else if (extra === 'flower') { for (let i = 0; i < 5; i++) ball(head, 0.045, i % 2 ? '#f7b7cd' : '#ffffff', 0.21 + Math.cos(i * 1.257) * 0.058, 0.26 + Math.sin(i * 1.257) * 0.058, 0.18).scale.z = 0.6; ball(head, 0.036, '#f0b93f', 0.21, 0.26, 0.2); }
 
   // Attrezzi che compaiono nella zampa quando servono.
   const knife = new THREE.Group(); box(knife, 0.03, 0.12, 0.28, '#dfe6ec', 0, -0.03, 0.2); box(knife, 0.05, 0.06, 0.16, '#33283d', 0, 0, 0);
   const spatula = new THREE.Group(); box(spatula, 0.04, 0.04, 0.34, '#33283d', 0, 0, 0.12); box(spatula, 0.15, 0.02, 0.17, '#dfe6ec', 0, -0.02, 0.36);
   const cloth = new THREE.Group(); box(cloth, 0.24, 0.035, 0.18, '#fff3df', 0, -0.04, 0.03); box(cloth, 0.24, 0.037, 0.04, '#e8706a', 0, -0.04, 0.03);
   knife.visible = spatula.visible = cloth.visible = false;
-  body.add(head, knife, spatula, cloth); g.add(body);
+
+  const baked = [body, head, tail, ...legs, ...eyes].map(bake).filter(Boolean);
+  body.add(tail, head, knife, spatula, cloth); g.add(body);
   g.scale.setScalar(1.15);
-  const cat = { group: g, body, head, tail, legs, arms, eyes, knife, spatula, cloth, side: 1, idle: 0 };
+  const cat = { group: g, body, head, tail, legs, arms, eyes, knife, spatula, cloth, side: 1, idle: 0, dispose: () => baked.forEach((b) => b.dispose()) };
   cat.arms.forEach((a, i) => moveHand(cat, i, a.hand.x, a.hand.y, a.hand.z));
   return cat;
 }
