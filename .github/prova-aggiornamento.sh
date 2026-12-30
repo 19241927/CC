@@ -33,9 +33,11 @@ prova() { # $1 = versione di partenza
   [ "$(versione)" != "versionCode=$1" ] || tocca 'Update|Install|Update anyway' 
   for _ in $(seq 10); do [ "$(versione)" != "versionCode=$1" ] && break; sleep 2; done
   versione
-  adb logcat -d | grep -iE 'cucinamatta|packageinstaller|Updater|AndroidRuntime' | grep -viE 'chromium|cr_' | tail -40 | cut -c1-250
+  adb logcat -d | grep -iE 'cucinamatta|packageinstaller|Updater|AndroidRuntime' | grep -viE 'chromium|cr_|[ID] AndroidRuntime' | tail -40 | cut -c1-250
   [ "$(versione)" != "versionCode=$1" ]
 }
+# Altrimenti l'avviso di Android sullo schermo intero copre i pulsanti.
+adb shell settings put secure immersive_mode_confirmations confirmed
 esito=0
 for v in $BASI; do if prova "$v"; then echo "ESITO v$v: ok"; else echo "ESITO v$v: fallito"; esito=1; fi; done
 exit $esito
