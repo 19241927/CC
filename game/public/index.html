@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Cucina Matta</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="hud" hidden>
+  <div id="orders"></div>
+  <div id="stats"><div id="time">0:00</div><div id="score">0</div></div>
+  <button id="pause" aria-label="Pausa"><i></i><i></i></button>
+  <div id="toast"></div>
+  <div id="stick"><div id="knob"></div></div>
+  <button id="act" class="pad">Taglia<br>Scatta</button>
+  <button id="grab" class="pad">Prendi<br>Posa</button>
+</div>
+<div id="menu"></div>
+<script src="game.js"></script>
+</body>
+</html>

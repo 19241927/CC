@@ -1,0 +1,7 @@
+<resources>
+    <style name="Game" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/sky</item>
+        <item name="android:windowFullscreen">true</item>
+    </style>
+    <color name="sky">#8FD3E8</color>
+</resources>
