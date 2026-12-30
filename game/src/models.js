@@ -42,7 +42,6 @@ export function itemModel(item) {
     cyl(g, 0.28, 0.28, 0.025, 10, '#b5d2f2', 0, 0.165, 0);
     cyl(g, 0.235, 0.235, 0.012, 10, state === 'empty' ? '#4a76ae' : '#fffef8', 0, 0.176, 0);
     const f = sardine(g, '#fff3df', '#fff3df', 0.09); f.scale.setScalar(0.42); f.position.z = 0.235;
-    if (state === 'spilled') { cyl(g, 0.42, 0.44, 0.02, 9, '#fffef8', 0, 0.012, 0); for (const [x, z] of [[0.2, 0.14], [-0.22, 0.1], [0.02, 0.27]]) ball(g, 0.07, '#fffef8', x, 0.12, z); }
   } else if (type === 'plate') {
     cyl(g, 0.32, 0.22, 0.05, 12, '#ffffff', 0, 0.025, 0);
     cyl(g, 0.23, 0.23, 0.01, 12, '#9fd0dd', 0, 0.052, 0);
@@ -66,6 +65,12 @@ export function itemModel(item) {
 const H = 0.8; // altezza dei banchi
 export function stationModel(kind) {
   const g = new THREE.Group();
+  if (kind === 'A') { // tavolino con due sgabelli
+    cyl(g, 0.46, 0.46, 0.07, 10, '#f0d3a2', 0, 0.52, 0); cyl(g, 0.06, 0.2, 0.5, 7, '#8a5a3c', 0, 0.25, 0);
+    cyl(g, 0.05, 0.04, 0.1, 7, '#6f9fd8', 0, 0.6, -0.3); ball(g, 0.07, '#f0b93f', 0, 0.71, -0.3, 0);
+    for (const s of [-0.78, 0.78]) { cyl(g, 0.2, 0.2, 0.07, 9, '#e8706a', s, 0.31, 0); cyl(g, 0.05, 0.14, 0.28, 7, '#8a5a3c', s, 0.14, 0); }
+    return g;
+  }
   const bar = kind === 'D' || kind === '#';
   const crate = { F: ['sardine', '#4f86a6'], B: ['bread', '#b9772f'] }[kind];
   box(g, 1, H - 0.1, 1, crate ? crate[1] : kind === 'S' ? '#59616e' : '#8a5a3c', 0, (H - 0.1) / 2, 0);
@@ -105,24 +110,48 @@ export function stationModel(kind) {
 // Dove si appoggia un oggetto su ciascun banco.
 export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0 }[kind] ?? 0);
 
+// Quello che resta sul tavolino: stoviglie vuote e briciole.
+export function dirtModel(dirty) {
+  const g = new THREE.Group();
+  for (const { side, items } of dirty) {
+    items.forEach((it, i) => {
+      const m = itemModel(it.type === 'bowl' ? { type: 'bowl', state: 'empty' } : { type: 'plate', contents: [] });
+      m.position.set(side * 0.24, 0.56 + i * 0.09, 0.05); m.rotation.set(0.06, side, 0.08 * side); m.scale.setScalar(0.72); g.add(m);
+    });
+    for (let i = 0; i < 6; i++) box(g, 0.05, 0.025, 0.04, i % 2 ? '#b9773a' : '#fffef8', side * (0.1 + (i * 0.37 % 1) * 0.28), 0.565, 0.16 + (i * 0.61 % 1) * 0.2).rotation.y = i;
+  }
+  return g;
+}
+
 // ---------- gattini ----------
 // Tutto ciò che si può scegliere nell'editor. I clienti pescano dagli stessi colori.
+const COATS = {
+  arancione: { name: 'Arancione', fur: '#e8954a', dark: '#bd6623', light: '#fff0dc', pattern: 'stripes' },
+  siamese: { name: 'Siamese', fur: '#efe1ca', dark: '#5a4235', light: '#5a4235', pattern: 'siamese' },
+  soriano: { name: 'Soriano', fur: '#a38462', dark: '#59412f', light: '#efe1ca', pattern: 'stripes' },
+  grigio: { name: 'Grigio tigrato', fur: '#a7a9ac', dark: '#5f6266', light: '#f6f4f0', pattern: 'stripes' },
+  nero: { name: 'Nero', fur: '#36323a', dark: '#36323a', light: '#4d4852', pattern: 'plain' },
+  bianco: { name: 'Bianco', fur: '#faf6ee', dark: '#faf6ee', light: '#ffffff', pattern: 'plain' },
+  smoking: { name: 'Bianco e nero', fur: '#36323a', dark: '#faf6ee', light: '#faf6ee', pattern: 'tuxedo' },
+  calico: { name: 'Calico', fur: '#fbf5ea', dark: '#3f3738', second: '#dd8437', light: '#ffffff', pattern: 'patches' },
+  certosino: { name: 'Certosino', fur: '#7f858e', dark: '#7f858e', light: '#9ca2aa', pattern: 'plain' },
+  crema: { name: 'Crema', fur: '#efd7b2', dark: '#d3a56b', light: '#fff8ea', pattern: 'stripes' },
+};
 export const CHOICES = {
-  fur: { label: 'Pelo', colors: ['#fff3df', '#ee9f56', '#9aa3b0', '#4a4452', '#8b6248', '#d9b48a', '#f2b8c0', '#a9c8e8'] },
-  pattern: { label: 'Disegno', names: { stripes: 'Tigrato', patches: 'Macchie', siamese: 'Siamese', plain: 'Tinta unita' } },
-  dark: { label: 'Tinta', colors: ['#ee9f56', '#c9742c', '#694732', '#363140', '#717b8a', '#ffffff', '#d97f92', '#6f9fd8'] },
-  eyes: { label: 'Occhi', colors: ['#2b2430', '#3f8f5a', '#3d78b8', '#b07a1e', '#8a5bb0'] },
+  coat: { label: 'Mantello', names: Object.fromEntries(Object.entries(COATS).map(([k, c]) => [k, c.name])), swatch: (k) => [COATS[k].fur, COATS[k].second ?? COATS[k].dark] },
+  eyes: { label: 'Occhi', colors: ['#4f9a58', '#d9a32b', '#4a8fd0', '#b5652a', '#2b2430'] },
+  socks: { label: 'Zampine', names: { no: 'Come il pelo', white: 'Calzini bianchi' } },
   shirt: { label: 'Maglietta', colors: ['#ffffff', '#5fae9b', '#f0b93f', '#e8706a', '#6f9fd8', '#b487c9', '#8fbf5a', '#33283d'] },
   apron: { label: 'Grembiule', colors: ['#3f7f78', '#e8706a', '#f0b93f', '#5b6fb5', '#8a5a3c', '#33283d', '#d97fa8', '#ffffff'] },
   extra: { label: 'Accessorio', names: { beret: 'Basco', cap: 'Cappellino', bow: 'Fiocco', flower: 'Fiore', glasses: 'Occhiali', scarf: 'Sciarpa', none: 'Niente' } },
 };
-export const DEFAULT_LOOK = { fur: '#fff3df', pattern: 'stripes', dark: '#ee9f56', eyes: '#2b2430', shirt: '#ffffff', apron: '#3f7f78', extra: 'beret' };
+export const DEFAULT_LOOK = { coat: 'arancione', eyes: '#4f9a58', socks: 'no', shirt: '#ffffff', apron: '#3f7f78', extra: 'beret' };
 const options = (k) => CHOICES[k].colors ?? Object.keys(CHOICES[k].names);
 
 export function randomLook(random = Math.random) {
   const look = {};
   for (const k of Object.keys(CHOICES)) look[k] = options(k)[Math.floor(random() * options(k).length)];
-  while (look.dark === look.fur) look.dark = options('dark')[Math.floor(random() * options('dark').length)];
+  if (look.coat === 'siamese') look.eyes = '#4a8fd0'; // come quelli veri
   return look;
 }
 // Un salvataggio vecchio o rovinato non deve rompere il gattino.
@@ -147,15 +176,16 @@ export function moveHand(cat, i, x, y, z, k = 1) {
 
 // Un gattino in piedi, con braccia e gambe che si muovono.
 export function catModel(look) {
-  const { fur, pattern, dark, eyes: iris, shirt, apron, extra } = look;
-  const light = fur === '#fff3df' ? '#ffffff' : '#fff3e2';
-  const tip = pattern === 'plain' ? fur : dark, limb = pattern === 'siamese' ? dark : fur;
+  const { coat, eyes: iris, socks, shirt, apron, extra } = look;
+  const { fur, pattern, dark, light, second = dark } = COATS[coat];
+  const tip = pattern === 'plain' || pattern === 'tuxedo' ? fur : dark;
+  const limb = pattern === 'siamese' ? dark : fur, paws = socks === 'white' || pattern === 'tuxedo' ? '#faf6ee' : limb;
   const g = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
 
   const legs = [-1, 1].map((s) => {
     const l = new THREE.Group(); l.position.set(s * 0.105, 0.36, 0);
     cyl(l, 0.09, 0.075, 0.3, 7, apron ? '#4d4a66' : shirt, 0, -0.14, 0);
-    const foot = ball(l, 0.09, limb, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
+    const foot = ball(l, 0.09, paws, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
     g.add(l); return l;
   });
   cyl(body, 0.14, 0.2, 0.42, 9, shirt, 0, 0.54, 0);
@@ -167,7 +197,7 @@ export function catModel(look) {
     const group = new THREE.Group(); group.position.set(s * 0.16, 0.7, 0);
     const sleeve = cyl(group, 0.065, 0.07, ARM * 0.55, 7, shirt, 0, 0, 0);
     const f = cyl(group, 0.05, 0.05, ARM * 0.6, 7, limb, 0, 0, 0);
-    const paw = ball(group, 0.075, limb, 0, 0, 0);
+    const paw = ball(group, 0.075, paws, 0, 0, 0);
     body.add(group);
     return { group, sleeve, fur: f, paw, hand: new THREE.Vector3(s * 0.27, 0.42, 0.04) };
   });
@@ -176,22 +206,23 @@ export function catModel(look) {
   const skull = ball(head, 0.33, fur, 0, 0, 0, 2); skull.scale.set(1.1, 0.93, 0.98);
   const eyes = [];
   for (const s of [-1, 1]) {
-    const patch = pattern === 'siamese' || (pattern === 'patches' && s < 0);
-    const ear = cone(head, 0.13, 0.25, 4, patch || pattern === 'stripes' ? dark : fur, s * 0.21, 0.33, 0); ear.rotation.set(0, Math.PI / 4, -s * 0.28); ear.scale.z = 0.8;
+    const patch = pattern === 'siamese' || pattern === 'patches', tint = s < 0 ? dark : second;
+    const ear = cone(head, 0.13, 0.25, 4, patch ? tint : fur, s * 0.21, 0.33, 0); ear.rotation.set(0, Math.PI / 4, -s * 0.28); ear.scale.z = 0.8;
     const inner = cone(head, 0.07, 0.14, 4, '#f2a3a0', s * 0.205, 0.31, 0.06); inner.rotation.set(0.1, Math.PI / 4, -s * 0.28);
-    if (patch) { const p = ball(head, 0.13, dark, s * 0.15, 0.02, 0.215); p.scale.set(1, 1.15, 0.6); }
+    if (pattern === 'siamese' || (pattern === 'patches' && s < 0)) { const p = ball(head, 0.13, dark, s * 0.15, 0.02, 0.215); p.scale.set(1, 1.15, 0.6); }
     const eye = new THREE.Group(); eye.position.set(s * 0.145, 0.01, 0.295); head.add(eye);
     const e = ball(eye, 0.058, iris, 0, 0, 0); e.scale.set(0.85, 1.35, 0.5);
     if (iris !== '#2b2430') { const p = ball(eye, 0.034, '#2b2430', 0, 0, 0.017); p.scale.set(0.8, 1.5, 0.5); }
     ball(eye, 0.018, '#ffffff', 0.018, 0.035, 0.034, 0);
     eyes.push(eye);
     const cheek = ball(head, 0.045, '#f5a9a0', s * 0.235, -0.09, 0.235); cheek.scale.z = 0.4;
-    for (const y of [-0.05, -0.1]) box(head, 0.16, 0.012, 0.012, light, s * 0.36, y, 0.2).rotation.z = s * (y + 0.075) * 3;
-    const m = ball(head, 0.075, pattern === 'siamese' ? dark : light, s * 0.05, -0.1, 0.29); m.scale.set(1, 0.8, 0.7);
+    for (const y of [-0.05, -0.1]) box(head, 0.16, 0.012, 0.012, '#fff8ea', s * 0.36, y, 0.2).rotation.z = s * (y + 0.075) * 3;
+    const m = ball(head, 0.075, light, s * 0.05, -0.1, 0.29); m.scale.set(1, 0.8, 0.7);
   }
   ball(head, 0.03, '#e8706a', 0, -0.055, 0.345, 0);
   if (pattern === 'stripes') for (const x of [-0.08, 0, 0.08]) box(head, 0.035, 0.03, 0.13, dark, x, 0.295 - Math.abs(x) * 0.3, 0.11).rotation.x = 0.4;
-  if (pattern === 'patches') { const p = ball(head, 0.17, dark, 0.13, 0.17, -0.13); p.scale.set(1, 0.9, 0.9); }
+  if (pattern === 'patches') { const p = ball(head, 0.19, second, 0.15, 0.15, -0.05); p.scale.set(1, 0.9, 1); }
+  if (pattern === 'tuxedo') { const p = ball(head, 0.1, light, 0, 0.06, 0.262); p.scale.set(0.5, 1.6, 0.5); }
 
   if (apron) {
     box(body, 0.25, 0.2, 0.04, apron, 0, 0.6, 0.155).rotation.x = -0.12; box(body, 0.33, 0.24, 0.05, apron, 0, 0.4, 0.19);
@@ -209,15 +240,16 @@ export function catModel(look) {
   // Attrezzi che compaiono nella zampa quando servono.
   const knife = new THREE.Group(); box(knife, 0.03, 0.12, 0.28, '#dfe6ec', 0, -0.03, 0.2); box(knife, 0.05, 0.06, 0.16, '#33283d', 0, 0, 0);
   const spatula = new THREE.Group(); box(spatula, 0.04, 0.04, 0.34, '#33283d', 0, 0, 0.12); box(spatula, 0.15, 0.02, 0.17, '#dfe6ec', 0, -0.02, 0.36);
-  knife.visible = spatula.visible = false;
-  body.add(head, knife, spatula); g.add(body);
+  const cloth = new THREE.Group(); box(cloth, 0.24, 0.035, 0.18, '#fff3df', 0, -0.04, 0.03); box(cloth, 0.24, 0.037, 0.04, '#e8706a', 0, -0.04, 0.03);
+  knife.visible = spatula.visible = cloth.visible = false;
+  body.add(head, knife, spatula, cloth); g.add(body);
   g.scale.setScalar(1.15);
-  const cat = { group: g, body, head, tail, legs, arms, eyes, knife, spatula, side: 1, idle: 0 };
+  const cat = { group: g, body, head, tail, legs, arms, eyes, knife, spatula, cloth, side: 1, idle: 0 };
   cat.arms.forEach((a, i) => moveHand(cat, i, a.hand.x, a.hand.y, a.hand.z));
   return cat;
 }
 
-// La sala: parete di fondo con porte, finestre, scaffale e insegna a pesce.
+// La sala: parete di fondo con porte, finestre, insegna a pesce, piante e sgabelli.
 export function roomModel(w, seats, seatZ) {
   const g = new THREE.Group(), z = -0.6, mid = (w - 1) / 2;
   box(g, w, 1.7, 0.2, '#f4dcc0', mid, 0.85, z); box(g, w, 0.6, 0.06, '#7fb3a6', mid, 0.3, z + 0.12); box(g, w, 0.07, 0.1, '#fff3df', mid, 0.62, z + 0.13);
@@ -230,13 +262,7 @@ export function roomModel(w, seats, seatZ) {
   box(sign, 1.7, 0.66, 0.08, '#3f7f78', 0, 0, 0);
   const f = sardine(sign, '#f0b93f', '#ffe3a0', 0); f.scale.setScalar(2.4); f.position.set(0.05, 0, 0.1);
   sign.position.set(mid, 1.2, z + 0.16); g.add(sign);
-  // Tavolini e piante in fondo alla sala.
-  for (const x of [2.6, w - 3.6]) {
-    cyl(g, 0.42, 0.42, 0.07, 10, '#f0d3a2', x, 0.52, 0.05); cyl(g, 0.06, 0.2, 0.5, 7, '#8a5a3c', x, 0.25, 0.05);
-    cyl(g, 0.07, 0.05, 0.12, 7, '#6f9fd8', x, 0.61, 0.05); ball(g, 0.08, '#f0b93f', x, 0.74, 0.05, 0);
-    for (const s of [-0.7, 0.7]) cyl(g, 0.19, 0.16, 0.28, 8, '#e8706a', x + s, 0.14, 0.05);
-  }
-  for (const x of [1.05, w - 2.05]) { cyl(g, 0.17, 0.12, 0.26, 8, '#c9742c', x, 0.13, -0.2); for (const [dx, y, r] of [[0, 0.46, 0.2], [0.11, 0.36, 0.14], [-0.11, 0.38, 0.14]]) ball(g, r, '#5f9e58', x + dx, y, -0.2); }
+  for (const x of [1.05, w - 2.05]) { cyl(g, 0.17, 0.12, 0.26, 8, '#c9742c', x, 0.13, -0.36); for (const [dx, y, r] of [[0, 0.46, 0.2], [0.11, 0.36, 0.14], [-0.11, 0.38, 0.14]]) ball(g, r, '#5f9e58', x + dx, y, -0.36); }
   for (const s of seats) { cyl(g, 0.2, 0.2, 0.06, 9, '#e8706a', s, 0.33, seatZ - 0.95); cyl(g, 0.05, 0.14, 0.3, 7, '#8a5a3c', s, 0.15, seatZ - 0.95); }
   return g;
 }

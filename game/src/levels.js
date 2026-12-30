@@ -1,5 +1,5 @@
 // Per aggiungere un bar basta disegnarlo qui.
-// ~ zona clienti  D posto al bancone  # bancone  . pavimento  1 partenza
+// ~ sala dei clienti  A tavolino  D posto al bancone  # bancone  . pavimento  1 partenza
 // G ciotoline  K bidone del latte  P piatti  F sardine  B pane
 // S griglia  C tagliere  X cestino
 export const RECIPES = {
@@ -12,12 +12,13 @@ export const RECIPES = {
 export const LEVELS = [
   {
     name: 'Si apre!',
-    hint: 'Riempi la ciotolina di latte e portala al gattino. Le sardine vanno nel piatto!',
+    hint: 'Riempi la ciotolina di latte e portala al gattino. Le sardine vanno nel piatto. Poi pulisci i tavolini!',
     map: [
+      '~~~A~~A~~A~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
-      '##D##D#D##D##',
+      '##D##D#D##D.#',
       '#...........#',
       'X...........#',
       '#.....1.....#',
@@ -32,10 +33,11 @@ export const LEVELS = [
     name: 'Profumo di griglia',
     hint: 'Alcuni vogliono le sardine alla griglia: toglile prima che brucino!',
     map: [
+      '~~~A~~A~~A~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
-      '##D#D#D#D#D##',
+      '#D#D#D#D#D#.#',
       'S...........X',
       'S...........#',
       '#.....1.....#',
@@ -50,10 +52,11 @@ export const LEVELS = [
     name: 'Sabato sera',
     hint: 'Crostino: pane e sardina tagliata nello stesso piatto. Il bar è pieno!',
     map: [
+      '~~~A~~A~~A~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
       '~~~~~~~~~~~~~',
-      '#D#D#D#D#D#D#',
+      '#D#D#D#D#D#.#',
       'S...........X',
       'S...........C',
       '#.....1.....C',

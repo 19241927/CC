@@ -53,8 +53,11 @@ LEVELS.forEach((level, n) => level.recipes.forEach((recipe) => {
     take(g, 'D', (t) => t === c.seat);
     assert.equal(g.chef.held, null);
     assert.equal(g.delivered, 1);
+    assert.equal(c.state, 'carrying');
+    wait(g, 5);
     assert.equal(c.state, 'eating');
-    wait(g, 2.4);
+    assert.deepEqual([c.x, c.z], [c.stool.x, c.stool.z]);
+    wait(g, 5.6);
     assert.equal(c.state, 'leaving');
     wait(g, 10);
     assert.ok(!g.customers.includes(c));
@@ -68,11 +71,11 @@ test('tutti i posti al bancone sono raggiungibili', () => {
   }
 });
 
-test('il latte trabocca e la sardina brucia', () => {
+test('il latte aspetta senza traboccare, la sardina invece brucia', () => {
   const g = open(LEVELS[1], 'latte');
   take(g, 'G'); const k = face(g, 'K'); g.grab(); take(g, 'F'); const s = face(g, 'S'); g.grab();
   wait(g, 14);
-  assert.equal(k.item.state, 'spilled');
+  assert.equal(k.item.state, 'full');
   assert.equal(s.item.state, 'burnt');
   take(g, 'P'); take(g, 'S', (t) => t === s);
   assert.deepEqual(g.chef.held.contents, []);
@@ -102,6 +105,40 @@ test('un ordine doppio si serve un pezzo alla volta', () => {
   assert.equal(g.delivered, 1);
 });
 
+test('ogni gattino ha il suo sgabello; se i tavolini sono pieni mangia al bancone', () => {
+  const g = new Game({ ...LEVELS[2], every: 99 }, () => 0);
+  const bar = g.tiles.filter((t) => t.kind === 'D');
+  for (let i = 0; i <= g.stools.length; i++) {
+    g.addCustomer(bar[i % bar.length]);
+    const c = g.customers.at(-1);
+    c.wants = ['latte'];
+    assert.ok(g.serve(c, { type: 'bowl', state: 'full' }));
+    assert.equal(c.state, i < g.stools.length ? 'carrying' : 'eating');
+  }
+  const taken = g.customers.map((c) => c.stool).filter(Boolean);
+  assert.equal(new Set(taken).size, g.stools.length);
+});
+
+test('il tavolino resta sporco finché il barista non esce a pulirlo', () => {
+  for (const level of LEVELS) {
+    const g = open({ ...level, every: 99 }, 'latte');
+    g.addCustomer(g.tiles.find((t) => t.kind === 'D'));
+    const c = g.customers[0];
+    g.serve(c, { type: 'bowl', state: 'full' });
+    const { stool } = c, { table } = stool;
+    wait(g, 13);
+    assert.equal(table.dirty.length, 1);
+    const before = g.score;
+    face(g, 'A', (t) => t === table);
+    g.chef.held = { type: 'plate', contents: [] };
+    g.action();
+    wait(g, 1.3);
+    assert.equal(table.dirty.length, 0);
+    assert.equal(g.score, before + 5);
+    assert.ok(g.chef.held); // si pulisce anche con una zampa occupata
+  }
+});
+
 test('il latte non va nei piatti e non si appoggia dove si serve', () => {
   const g = open(LEVELS[0], 'latte');
   take(g, 'P'); const s = face(g, '#'); g.grab();
@@ -114,7 +151,7 @@ test('il latte non va nei piatti e non si appoggia dove si serve', () => {
   assert.deepEqual(s.item.contents, []);
 });
 
-test('il barista resta dietro al bancone e il turno finisce', () => {
+test('il barista non attraversa i banchi e il turno finisce', () => {
   for (const level of LEVELS) {
     const g = new Game(level);
     let a = 0;
@@ -122,7 +159,7 @@ test('il barista resta dietro al bancone e il turno finisce', () => {
       if (i % 20 === 0) { a = Math.random() * 7; g.action(); }
       g.update(1 / 30, Math.cos(a), Math.sin(a));
       assert.ok(!g.solid(Math.round(g.chef.x), Math.round(g.chef.z)));
-      const seats = g.customers.filter((c) => c.state !== 'leaving').map((c) => c.seat);
+      const seats = g.customers.filter((c) => c.atBar).map((c) => c.seat);
       assert.equal(new Set(seats).size, seats.length);
     }
     assert.ok(g.failed > 0);
