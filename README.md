@@ -1,1 +1,16 @@
-# CC
+# Cucina Matta
+
+Gioco di cucina low poly per Android: prepara i piatti ordinati prima che scada il tempo.
+
+**[Scarica l'ultimo APK](https://github.com/19241927/cc/releases/latest/download/cucina-matta.apk)**
+
+A ogni modifica GitHub esegue i test, crea un nuovo APK e lo pubblica nelle release.
+All'avvio il gioco controlla se c'è una versione nuova e propone di installarla.
+
+- `game/`: il gioco (Three.js). Ricette e cucine sono in `game/src/levels.js`.
+- `android/`: l'app che lo contiene e gli aggiornamenti.
+
+Prova sul computer: `cd game && npm ci && npm run build`, poi apri `game/dist/index.html`.
+Tasti: WASD o frecce, Spazio prende e posa, E taglia o scatta.
+
+`android/hobby.keystore` è una chiave da hobby, pubblica: per il Play Store ne serve una privata.

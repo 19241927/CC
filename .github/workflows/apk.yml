@@ -1,0 +1,35 @@
+name: APK
+# A ogni modifica: test, nuovo APK e nuova release.
+on:
+  push:
+    branches: [main, claude/inspiring-maxwell-gz7xai]
+permissions:
+  contents: write
+concurrency:
+  group: apk
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: game/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      - name: Test e build del gioco
+        working-directory: game
+        run: npm ci && npm test && npm run build
+      - name: Build dell'APK
+        working-directory: android
+        run: gradle --no-daemon assembleRelease
+      - name: Verifica della firma
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
+          cp "$APK" cucina-matta.apk
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v$GITHUB_RUN_NUMBER" cucina-matta.apk --target "$GITHUB_SHA" --latest --title "Cucina Matta 1.$GITHUB_RUN_NUMBER" --generate-notes
