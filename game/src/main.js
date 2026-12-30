@@ -286,6 +286,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 // Chiamata dal tasto Indietro di Android: true = gestito dal gioco.
 window.onAndroidBack = () => { if (mode === 'menu') return false; if (mode === 'play') pause(); else menu(); return true; };
 
+// Un aggiornamento scaricato può ricaricare il gioco solo dal menu.
+window.canReload = () => mode === 'menu';
+
 // ---------- comandi ----------
 const keys = new Set(), stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 };
 function releaseInput() { keys.clear(); resetStick(); }

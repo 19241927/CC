@@ -22,9 +22,16 @@ public class MainActivity extends Activity {
         web.getSettings().setDomStorageEnabled(true); // record e stelle
         web.getSettings().setTextZoom(100);
         setContentView(web);
-        web.loadUrl("file:///android_asset/index.html");
-        updater = new Updater(this);
-        updater.check();
+        web.getSettings().setAllowFileAccess(true); // per il gioco scaricato in filesDir
+        updater = new Updater(this, this::showUpdate);
+        web.loadUrl(updater.gameUrl());
+    }
+
+    /** Un gioco nuovo è pronto: si passa subito solo dal menu, altrimenti al prossimo avvio. */
+    private void showUpdate() {
+        web.evaluateJavascript("window.canReload ? canReload() : false", free -> {
+            if ("true".equals(free)) web.loadUrl(updater.gameUrl());
+        });
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {

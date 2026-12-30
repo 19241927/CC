@@ -13,6 +13,8 @@ android {
         versionCode build
         versionName "1.$build"
         buildConfigField 'String', 'REPO', "\"${System.getenv('GITHUB_REPOSITORY') ?: '19241927/cc'}\""
+        // Impronta della cartella android/: se cambia, serve un nuovo APK.
+        buildConfigField 'String', 'SHELL', "\"${System.getenv('SHELL_ID') ?: 'locale'}\""
     }
     buildFeatures { buildConfig true }
     // Chiave da hobby, pubblica di proposito: non usarla per il Play Store.

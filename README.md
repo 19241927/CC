@@ -7,7 +7,8 @@ Gioco di cucina low poly per Android: prepara i piatti ordinati prima che scada 
 **[Gioca nel browser](https://19241927.github.io/CC/)**
 
 A ogni modifica GitHub esegue i test, crea un nuovo APK e lo pubblica nelle release.
-All'avvio il gioco controlla se c'è una versione nuova e propone di installarla.
+L'app scarica da sola le novità del gioco, senza chiedere nulla. Solo se cambia la cartella
+`android/` serve un nuovo APK, e l'app propone di installarlo.
 
 - `game/`: il gioco (Three.js). Ricette e cucine sono in `game/src/levels.js`.
 - `android/`: l'app che lo contiene e gli aggiornamenti.

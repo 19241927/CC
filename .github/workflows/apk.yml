@@ -23,16 +23,21 @@ jobs:
         run: npm ci && npm test && npm run build
       - name: Build dell'APK
         working-directory: android
-        run: gradle --no-daemon assembleRelease
+        run: SHELL_ID="$(git rev-parse HEAD:android)" gradle --no-daemon assembleRelease
       - name: Verifica della firma
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK"
           cp "$APK" cucina-matta.apk
+      - name: Pacchetto per l'aggiornamento automatico
+        run: |
+          (cd game/dist && zip -qr ../../game.zip .)
+          printf '{"build":%s,"shell":"%s","sha256":"%s"}\n' "$GITHUB_RUN_NUMBER" \
+            "$(git rev-parse HEAD:android)" "$(sha256sum game.zip | cut -d' ' -f1)" | tee update.json
       - name: Pubblica la release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$GITHUB_RUN_NUMBER" cucina-matta.apk --target "$GITHUB_SHA" --latest --title "Cucina Matta 1.$GITHUB_RUN_NUMBER" --generate-notes
+        run: gh release create "v$GITHUB_RUN_NUMBER" cucina-matta.apk game.zip update.json --target "$GITHUB_SHA" --latest --title "Cucina Matta 1.$GITHUB_RUN_NUMBER" --generate-notes
 
   # Versione da browser: GitHub Pages accetta solo il branch principale.
   pages:
