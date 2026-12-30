@@ -4,6 +4,8 @@ Gioco di cucina low poly per Android: prepara i piatti ordinati prima che scada 
 
 **[Scarica l'ultimo APK](https://github.com/19241927/cc/releases/latest/download/cucina-matta.apk)**
 
+**[Gioca nel browser](https://19241927.github.io/CC/)**
+
 A ogni modifica GitHub esegue i test, crea un nuovo APK e lo pubblica nelle release.
 All'avvio il gioco controlla se c'è una versione nuova e propone di installarla.
 
