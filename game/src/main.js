@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Game } from './logic.js';
-import { RECIPES, UPGRADES, BRANCHES, DECOR, STYLES, needsFirst, canBuy, buy, buyDecor, planDay, validBar } from './bar.js';
-import { itemModel, dirtModel, stationModel, catModel, roomModel, iconModel, shade, moveHand, restHeight, mat, box, CHOICES, randomLook, validLook } from './models.js';
+import { RECIPES, UPGRADES, BRANCHES, DECOR, STYLES, missingFor, canBuy, buy, buyDecor, planDay, validBar } from './bar.js';
+import { itemModel, dirtModel, stationModel, catModel, roomModel, iconModel, shade, moveHand, restHeight, mat, box, CHOICES, HELPER_LOOK, randomLook, validLook } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, preserveDrawingBuffer: false });
@@ -9,6 +9,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 
+let helper, shown = 0; // aiutante e monete già arrivate in cassa
 let scene, game, chef, held, views, ring, puffs = [], cats = new Map(), mode = 'menu', clock = 0, gesture = null;
 
 function read(key) {
@@ -52,7 +53,7 @@ function makeIcons() {
   for (const [k, r] of Object.entries(RECIPES)) icons[k] = snapshot(itemModel(r.bowl ? { type: 'bowl', state: r.bowl } : { type: 'plate', contents: r.needs }));
   for (const k of ['fragola-ingrediente', 'miele-ingrediente', ...Object.keys(UPGRADES)]) icons[k] ??= snapshot(iconModel(k));
 }
-const madeOf = { latte: ['bowl-empty'], fragola: ['latte', 'fragola-ingrediente'], miele: ['latte', 'miele-ingrediente'] };
+const madeOf = { latte: ['bowl-empty'], fragola: ['latte', 'fragola-ingrediente'], miele: ['latte', 'miele-ingrediente'], cappuccino: ['latte', 'montalatte'] };
 
 function progressBar() {
   const g = new THREE.Group();
@@ -101,10 +102,13 @@ function load() {
   gesture = null;
   cats.clear();
   world.add(chef.group);
+  helper = game.helper && catModel(HELPER_LOOK);
+  if (helper) world.add(helper.group);
   held = { model: null, sig: '' };
+  shown = 0;
   puffs = [];
   $('orders').innerHTML = '';
-  const menu = [...plan.drinks, ...plan.foods];
+  const all = [...plan.drinks, ...plan.foods], menu = all.length > 5 ? all.slice(1) : all; // il latte ormai lo sai fare
   $('recipes').className = menu.length > 4 ? 'many' : '';
   $('recipes').innerHTML = menu.map((k) => `<div class="recipe"><img src="${icons[k]}" alt="${RECIPES[k].name}"><i>=</i>${(madeOf[k] ?? RECIPES[k].needs).map((n) => `<img class="s" src="${icons[n]}" alt="">`).join('')}</div>`).join('');
   resize();
@@ -229,12 +233,12 @@ function drawChef(dt, target) {
     } else for (const i of [0, 1]) relaxed(chef, i, walk, k);
   }
 
-  if (c.cleaning) { // strofina in tondo con lo straccio, con la zampa libera
+  if (c.cleaning && t) { // strofina in tondo con lo straccio, con la zampa libera
     const i = c.held && chef.want > 0 ? 0 : 1, s = i ? 1 : -1;
-    moveHand(chef, i, s * 0.06 + Math.cos(clock * 11) * 0.15, 0.53, 0.5 + Math.sin(clock * 11) * 0.09, 1);
+    moveHand(chef, i, s * 0.06 + Math.cos(clock * 11) * 0.15, t?.kind === 'D' ? 0.77 : 0.53, 0.5 + Math.sin(clock * 11) * 0.09, 1);
     putTool(chef, chef.cloth, i);
     chef.body.rotation.x = 0.24; chef.body.rotation.z += Math.cos(clock * 11) * 0.05; chef.head.rotation.x = 0.15;
-    if ((chef.rub = (chef.rub ?? 0) - dt) <= 0) { chef.rub = 0.18; tone(900 + Math.random() * 300, 0.05, 'sine', 0.03, 1500); puff(t.x, 0.65, t.z, '#eaf7fb', 1); }
+    if ((chef.rub = (chef.rub ?? 0) - dt) <= 0) { chef.rub = 0.18; tone(900 + Math.random() * 300, 0.05, 'sine', 0.03, 1500); puff(t.x, t.kind === 'D' ? 0.95 : 0.65, t.z, '#eaf7fb', 1); }
   }
 
   if (g === 'reach') { // si sporge per prendere o posare
@@ -245,6 +249,14 @@ function drawChef(dt, target) {
     chef.body.position.y += Math.abs(Math.sin(p * Math.PI * (g === 'happy' ? 2 : 1))) * 0.24;
     if (!c.held) for (const i of [0, 1]) moveHand(chef, i, (i ? 1 : -1) * 0.36, 1.12, 0.12, 0.5);
   } else if (g === 'no') chef.head.rotation.y = Math.sin(p * Math.PI * 4) * 0.45;
+}
+function drawHelper(dt) {
+  const h = game.helper, k = Math.min(1, dt * 14), walk = animate(helper, { ...h, id: 7 }, h.moving, dt);
+  relaxed(helper, 0, walk, k);
+  if (!h.cleaning) return relaxed(helper, 1, walk, k);
+  moveHand(helper, 1, 0.06 + Math.cos(clock * 8) * 0.14, h.job?.kind === 'D' ? 0.77 : 0.53, 0.48 + Math.sin(clock * 8) * 0.08, 1);
+  putTool(helper, helper.cloth, 1);
+  helper.body.rotation.x = 0.22;
 }
 const act = (type, time) => { gesture = { type, time, left: time }; };
 
@@ -257,12 +269,13 @@ function drawCustomers(dt) {
       v = { cat: catModel({ ...randomLook(), apron: null }), slots: [0, 1].map(() => ({ model: null, sig: '' })), age: 0, chew: 0 };
       scene.world.add(v.cat.group); cats.set(c.id, v);
     }
-    const { cat } = v, k = Math.min(1, dt * 14), waiting = c.state === 'waiting', eating = c.state === 'eating', { table } = c.spot;
-    const seated = waiting || eating, hurry = waiting && c.left / c.total < 0.2;
-    const walk = animate(cat, c, !seated, dt);
+    const { cat } = v, k = Math.min(1, dt * 14), waiting = c.state === 'waiting', done = c.state === 'done', eating = c.state === 'eating', { table } = c.spot;
+    const seated = waiting || eating || done, hurry = waiting && c.left / c.total < 0.2;
+    const walk = animate(cat, c, !seated && c.pause <= 0, dt);
+    cat.group.visible = !(c.state === 'entering' && c.pause > 0); // gli amici entrano uno dietro l'altro
     v.age = seated ? v.age + dt : 0;
     if (seated) { cat.group.position.y = table ? 0 : 0.16; cat.legs.forEach((l) => { l.rotation.x = -1.25; }); } // sullo sgabello
-    const eaten = eating ? 1 - c.eat / c.eatTime : 0, course = Math.min(c.got.length - 1, Math.floor(eaten * c.got.length));
+    const eaten = eating ? 1 - c.eat / c.eatTime : done ? 1 : 0, course = Math.min(c.got.length - 1, Math.floor(eaten * c.got.length));
     if (eating) {
       cat.tail.rotation.y *= 1.6;
       const y = table ? 0.52 : 0.63, chew = Math.sin(clock * 9);
@@ -279,6 +292,8 @@ function drawCustomers(dt) {
     } else if (hurry) { // tamburella con la zampa
       cat.head.rotation.y = Math.sin(clock * 2) * 0.25;
       moveHand(cat, 1, 0.2, 0.65 + Math.abs(Math.sin(clock * 6)) * 0.08, 0.45, 1); moveHand(cat, 0, -0.2, 0.62, 0.38, k);
+    } else if (done) { // ha finito: chiacchiera e aspetta l'amico
+      cat.head.rotation.x = Math.sin(clock * 3 + c.id) * 0.08; moveHand(cat, 0, -0.2, 0.55, 0.36, k); moveHand(cat, 1, 0.24, 0.62 + Math.sin(clock * 4) * 0.08, 0.34, k);
     } else if (waiting && v.age < 1.3) { // saluta quando si siede
       moveHand(cat, 1, 0.4 + Math.sin(clock * 16) * 0.09, 1.1, 0.12, k); relaxed(cat, 0, 0, k);
     } else if (waiting) for (const i of [0, 1]) moveHand(cat, i, (i ? 1 : -1) * 0.2, 0.62, 0.38, k);
@@ -290,7 +305,7 @@ function drawCustomers(dt) {
       let item = c.state === 'leaving' ? null : c.got[i];
       const apart = c.got.length > 1 ? (i ? 0.24 : -0.24) : 0;
       // Finita la portata resta la stoviglia vuota.
-      if (item && eating && eaten * c.got.length > i + 0.75) item = item.type === 'bowl' ? { type: 'bowl', state: 'empty' } : { type: 'plate', contents: [] };
+      if (item && (eating || done) && eaten * c.got.length > i + 0.75) item = item.type === 'bowl' ? { type: 'bowl', state: 'empty' } : { type: 'plate', contents: [] };
       syncItem(slot, item ?? null, scene.world, (m) => {
         m.scale.setScalar(c.got.length > 1 ? 0.75 : 1);
         if (table) m.position.set(c.x + c.dx * 0.55, 0.56, c.z + apart);
@@ -316,6 +331,7 @@ function draw(dt) {
 
   const c = game.chef, target = mode === 'play' ? game.target() : null;
   drawChef(dt, target);
+  if (helper) drawHelper(dt);
   ring.visible = !!target;
   if (target) ring.position.set(target.x, target.kind === 'A' ? 0.5 : 0.76, target.z);
   smoke -= dt;
@@ -325,7 +341,7 @@ function draw(dt) {
     syncItem(v, t.item, scene.world, (m) => m.position.set(t.x, restHeight(t.kind), t.z));
         b.visible = t.progress > 0.01;
     if (b.visible) b.fill.scale.x = 0.7 * Math.min(1, t.progress);
-    if (v.dirty !== t.dirty.length) { v.dirt?.removeFromParent(); v.dirty = t.dirty.length; v.dirt = dirtModel(t.dirty); v.dirt.position.set(t.x, 0, t.z); scene.world.add(v.dirt); }
+    if (v.dirty !== t.dirty.length) { v.dirt?.removeFromParent(); v.dirty = t.dirty.length; v.dirt = dirtModel(t.dirty, t.kind === 'D'); v.dirt.position.x = t.x; v.dirt.position.z = t.z; scene.world.add(v.dirt); }
     if (v.jet) v.jet.visible = t.item?.state === 'empty';
     if (v.knife) v.knife.visible = !(c.chopping && t === target); // ce l'ha in mano il barista
     if (smoke <= 0 && t.kind === 'S' && t.item) puff(t.x, 1.05, t.z, '#f4f1ec', 1);
@@ -372,6 +388,36 @@ function toast(text, ms = 1600) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), ms);
 }
 
+// Le monete saltano fuori, volano nella cassa e tintinnano una per una.
+const place3d = new THREE.Vector3();
+function flyCoins(x, y, z, points) {
+  place3d.set(x, y, z).applyMatrix4(scene.world.matrixWorld).project(camera);
+  const from = [(place3d.x + 1) / 2 * innerWidth, (1 - place3d.y) / 2 * innerHeight], till = $('score').getBoundingClientRect();
+  const to = [till.left + 20, till.top + 20], n = Math.min(points, 7), day = game;
+  const label = document.createElement('div');
+  label.className = 'gain'; label.textContent = `+${points}`; label.style.cssText = `left:${from[0]}px;top:${from[1]}px`;
+  $('hud').append(label);
+  label.animate([{ transform: 'translate(-50%,-60%)', opacity: 0 }, { transform: 'translate(-50%,-150%)', opacity: 1, offset: 0.25 }, { transform: 'translate(-50%,-190%)', opacity: 0 }], { duration: 1300 }).onfinish = () => label.remove();
+  for (let i = 0; i < n; i++) {
+    const el = document.createElement('b'), worth = Math.floor(points * (i + 1) / n) - Math.floor(points * i / n);
+    el.className = 'coin flying';
+    $('hud').append(el);
+    const at = (px, py, s) => `translate(${px}px,${py}px) scale(${s})`, spread = (i - (n - 1) / 2) * 15;
+    el.animate([
+      { transform: at(...from, 0.3), easing: 'ease-out' },
+      { transform: at(from[0] + spread, from[1] - 34 - (i % 2) * 12, 1.25), offset: 0.28, easing: 'ease-in' },
+      { transform: at(from[0] + spread, from[1] - 6, 1.1), offset: 0.45, easing: 'ease-in-out' },
+      { transform: at(...to, 0.9) },
+    ], { duration: 950, delay: i * 75, fill: 'both' }).onfinish = () => {
+      el.remove();
+      if (day !== game) return;
+      shown += worth;
+      tone(1568 + i * 60, 0.05, 'square', 0.025); tone(2093 + i * 80, 0.16, 'triangle', 0.07, 2093 + i * 80, 0.05); // cling!
+      $('score').animate([{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], 160);
+    };
+  }
+}
+
 const reactions = {
   pick: () => act('reach', 0.22) || tone(420, 0.07, 'triangle', 0.12, 620),
   drop: () => act('reach', 0.22) || tone(320, 0.07, 'triangle', 0.12, 210),
@@ -381,14 +427,16 @@ const reactions = {
   chop: (e) => { tone(700, 0.03, 'square', 0.04, 300); puff(e.tile.x, 0.95, e.tile.z, '#8fb4cf', 2); },
   ready: () => { tone(880, 0.09, 'triangle', 0.12); tone(1175, 0.12, 'triangle', 0.12, 1175, 0.09); },
   topping: (e) => { act('reach', 0.35); tone(520, 0.2, 'sine', 0.1, 880); puff(e.tile.x, 1.15, e.tile.z, e.tile.kind === 'R' ? '#ef7f98' : '#e8a62d', 5); },
-  dirty: () => { if (!game.toldDirty && cafe.day < 3) { game.toldDirty = true; toast('Un tavolino da pulire! Esci dal varco a destra', 3500); } },
-  cleaned: (e) => { act('happy', 0.5); tone(880, 0.08, 'triangle', 0.1); tone(1320, 0.14, 'triangle', 0.1, 1320, 0.08); toast('Tavolino pulito!', 1000); puff(e.tile.x, 0.7, e.tile.z, '#f0b93f', 6); },
+  dirty: () => { if (!game.toldDirty && cafe.day < 3) { game.toldDirty = true; toast('Ha lasciato la ciotolina! Avvicinati e premi Pulisci', 4000); } },
+  cleaned: (e) => { if (e.tile === game.target()) act('happy', 0.5); tone(880, 0.08, 'triangle', 0.08); flyCoins(e.tile.x, e.tile.kind === 'D' ? 1 : 0.8, e.tile.z, e.points); },
+  paid: (e) => flyCoins(e.x, 1.1, e.z, e.points),
+  needsCleaning: () => { act('no', 0.4); tone(150, 0.1); toast('Prima pulisci qui'); },
   enter: () => { tone(1320, 0.12, 'sine', 0.07); tone(1056, 0.18, 'sine', 0.07, 1056, 0.12); }, // campanella
   order: () => meow(1 + Math.random() * 0.5),
   expired: () => { meow(0.6); toast('Un gattino non poteva più aspettare. Tornerà!'); },
   nobody: () => { act('no', 0.4); tone(150, 0.1); toast('Qui non c\'è nessun gattino da servire'); },
   wrong: () => { act('no', 0.4); tone(150, 0.2); toast('Il gattino non ha chiesto questo'); },
-  served: (e) => { act('happy', 0.7); [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); toast(`Purrr! +${e.points} monete`, 1000); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
+  served: (e) => { act('happy', 0.7); [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
   thanks: (e) => { meow(1.4); puff(e.customer.x, 1.5, e.customer.z, '#e8706a', 5); },
   closing: () => { tone(660, 0.3, 'sine', 0.08); toast('Si chiude! Finisci con calma gli ultimi clienti', 3500); },
   over: () => { [660, 520, 390].forEach((f, i) => tone(f, 0.25, 'triangle', 0.13, f, i * 0.2)); finish(); },
@@ -405,12 +453,12 @@ function iconOf(item) { return icons[signature(item)] ??= snapshot(itemModel(ite
 
 function hud() {
   $('time').firstChild.style.transform = `scaleX(${1 - game.time / game.plan.time})`;
-  $('score').lastChild.textContent = game.coins;
+  $('score').lastChild.textContent = shown;
   const c = game.chef, t = game.target();
   const look = c.held ? iconOf(c.held) : null;
   setButton('grab', !c.held ? 'Prendi' : t?.kind === 'D' || t?.kind === 'A' ? 'Servi' : 'RH'.includes(t?.kind ?? '-') ? 'Aggiungi' : t?.kind === 'X' ? 'Butta' : 'Posa', look);
   $('orders').classList.toggle('see-through', c.z < game.barZ - 0.5); // barista in sala, dietro ai fumetti
-  setButton('act', t?.kind === 'C' && t.item?.state === 'raw' && !c.held ? 'Taglia' : t?.kind === 'A' && t.dirty.length ? 'Pulisci' : 'Scatta');
+  setButton('act', t?.kind === 'C' && t.item?.state === 'raw' && !c.held ? 'Taglia' : t?.dirty.length ? 'Pulisci' : 'Scatta');
 
   const box = $('orders'), waiting = game.customers.filter((c) => c.state === 'waiting');
   for (const el of [...box.children]) if (!waiting.some((c) => c.id === +el.dataset.id)) el.remove();
@@ -453,14 +501,14 @@ let chosen = null;
 function tree() {
   chosen ??= Object.keys(UPGRADES).find((id) => canBuy(cafe, id)) ?? 'sardine';
   const node = (id) => {
-    const u = UPGRADES[id], first = needsFirst(id), state = cafe.owned.includes(id) ? 'owned' : first && !cafe.owned.includes(first) ? 'locked' : canBuy(cafe, id) ? 'ready' : 'poor';
+    const u = UPGRADES[id], first = missingFor(cafe, id), state = cafe.owned.includes(id) ? 'owned' : first ? 'locked' : canBuy(cafe, id) ? 'ready' : 'poor';
     return `<button class="node ${state}${id === chosen ? ' on' : ''}" data-node="${id}"><img src="${icons[id]}" alt=""><span>${u.name}${state === 'owned' ? '<em>Comprato</em>' : coins(u.cost)}</span></button>`;
   };
-  const u = UPGRADES[chosen], first = needsFirst(chosen), owned = cafe.owned.includes(chosen);
-  const why = owned ? 'Ce l\'hai già' : first && !cafe.owned.includes(first) ? `Prima serve: ${UPGRADES[first].name}` : cafe.coins < u.cost ? `Ti mancano ${u.cost - cafe.coins} monete` : '';
+  const u = UPGRADES[chosen], first = missingFor(cafe, chosen), owned = cafe.owned.includes(chosen);
+  const why = owned ? 'Ce l\'hai già' : first ? `Prima serve: ${UPGRADES[first].name}` : cafe.coins < u.cost ? `Ti mancano ${u.cost - cafe.coins} monete` : '';
   setMode('tree', `<header><h2>Migliora il bar</h2>${coins(cafe.coins)}<button class="go alt" data-menu>Indietro</button></header>
     <div id="tree"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${[12.5, 37.5, 62.5, 87.5].map((y) => `<path d="M0,50 C70,50 30,${y} 100,${y}"/>`).join('')}</svg>
-    <div id="branches">${Object.values(BRANCHES).map((b) => `<div class="branch"><strong>${b.name}</strong>${b.items.map(node).join('')}</div>`).join('')}</div></div>
+    <div id="branches">${Object.values(BRANCHES).map((b) => `<div class="branch"><strong>${b.name}</strong>${[0, 1, 2, 3].map((i) => (b.items[i] ? node(b.items[i]) : '<span class="gap"></span>')).join('')}</div>`).join('')}</div></div>
     <footer><p><b>${u.name}</b> ${u.text}</p>${why ? `<em>${why}</em>` : `<button class="go" data-buy="${chosen}">Compra ${coins(u.cost)}</button>`}</footer>`);
 }
 
@@ -521,7 +569,7 @@ let hints = [];
 function play() {
   load();
   setMode('play');
-  hints = cafe.day === 1 ? ['Riempi una ciotolina di latte e portala a chi la chiede!'] : cafe.news.map((id) => UPGRADES[id].hint).filter(Boolean);
+  hints = cafe.day === 1 ? ['Riempi una ciotolina di latte e portala al gattino seduto al bancone!'] : cafe.news.map((id) => UPGRADES[id].hint).filter(Boolean);
   cafe.news = [];
   store();
   $('day').textContent = `Giorno ${cafe.day}`;
@@ -533,6 +581,8 @@ function pause() {
 }
 // Si chiude tenendo tutto l'incasso, anche se si finisce prima.
 function finish() {
+  if (!game.over) game.closeNow();
+  for (const el of document.querySelectorAll('.flying, .gain')) el.remove();
   const { coins: earned, happy, missed } = game;
   cafe.coins += earned;
   cafe.day++;

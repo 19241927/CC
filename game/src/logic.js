@@ -1,7 +1,8 @@
 // Regole di una giornata al bar, senza grafica.
 import { RECIPES } from './bar.js';
 
-export const CHOP_TIME = 1.5, CLEAN_TIP = 1;
+export const CHOP_TIME = 1.5;
+const HELPER_TIME = 2.4, HELPER_SPEED = 2.4;
 const DASH_SPEED = 9, DASH_TIME = 0.16, DASH_WAIT = 0.6, RADIUS = 0.32;
 const WALK = 2.3; // velocità dei clienti
 const DRINK_TIME = 4.5, EAT_TIME = 7;
@@ -9,7 +10,7 @@ const FLOOR = '.~';
 const SOURCES = { F: ['sardine', 'raw'], B: ['bread', 'raw'], G: ['bowl', 'empty'] };
 const TOPPINGS = { R: 'strawberry', H: 'honey' };
 // Banchi che lavorano da soli: stato -> [stato dopo, secondi]. Niente brucia e niente trabocca.
-const TIMED = { K: { empty: ['full', 2.5] }, S: { raw: ['cooked', 6] } };
+const TIMED = { M: { full: ['foam', 3] }, K: { empty: ['full', 2.5] }, S: { raw: ['cooked', 6] } };
 
 const isPlate = (i) => i?.type === 'plate';
 const canChop = (i) => i?.type === 'sardine' && i.state === 'raw';
@@ -44,6 +45,7 @@ export class Game {
       if (t.kind === 'A') return [-1, 1].map((side) => ({ tile: t, table: true, side, x: t.x + side * 0.78, z: t.z, dx: -side, dz: 0, aisle: t.z + 1 }));
       return [];
     });
+    this.helper = plan.helper ? { x: 9, z: 3, dx: 0, dz: 1, path: [], job: null, moving: false, cleaning: false } : null;
     this.time = plan.time;
     this.coins = 0;
     this.happy = 0;
@@ -82,11 +84,18 @@ export class Game {
     if (this.over) return;
     this.move(dt, mx, mz);
     this.work(dt);
+    if (this.helper) this.updateHelper(dt);
     this.updateCustomers(dt);
     this.time = Math.max(0, this.time - dt);
     if (!this.time && !this.closed) { this.closed = true; this.emit('closing'); }
     // Si chiude con calma: chi è già dentro finisce.
     if (this.closed && !this.customers.length) { this.over = true; this.emit('over'); }
+  }
+
+  // Chiudere prima: chi è già stato servito paga lo stesso.
+  closeNow() {
+    for (const c of this.customers) { this.coins += c.pay; c.pay = 0; }
+    this.over = true;
   }
 
   move(dt, mx, mz) {
@@ -125,12 +134,8 @@ export class Game {
     }
     if (c.cleaning) {
       const t = this.target();
-      if (t?.kind !== 'A' || !t.dirty.length) c.cleaning = false;
-      else if ((t.progress += dt / this.plan.cleanTime) >= 1) {
-        t.dirty = []; t.progress = 0; c.cleaning = false;
-        this.coins += CLEAN_TIP;
-        this.emit('cleaned', { tile: t, points: CLEAN_TIP });
-      }
+      if (!t?.dirty.length) c.cleaning = false;
+      else if ((t.progress += dt / this.plan.cleanTime) >= 1) { c.cleaning = false; this.cleaned(t); }
     }
     for (const t of this.tiles) {
       const step = t.item && TIMED[t.kind]?.[t.item.state];
@@ -140,23 +145,75 @@ export class Game {
     }
   }
 
+  cleaned(t) {
+    t.dirty = [];
+    t.progress = 0;
+    const points = 1 + (this.random() < 0.5 ? 1 : 0); // una o due monetine dimenticate
+    this.coins += points;
+    this.emit('cleaned', { tile: t, points });
+  }
+
+  // L'aiutante cerca qualcosa da pulire, ci va a piedi e lo pulisce.
+  updateHelper(dt) {
+    const h = this.helper, chefAt = this.chef.cleaning ? this.target() : null;
+    if (h.job && (!h.job.dirty.length || h.job === chefAt)) { h.job = null; h.path = []; }
+    if (!h.job && !h.path.length) {
+      const jobs = this.tiles.filter((t) => t.dirty.length && t !== chefAt).map((t) => ({ t, path: this.route(h, t) })).filter((j) => j.path);
+      if (jobs.length) { const j = jobs.reduce((a, b) => (a.path.length <= b.path.length ? a : b)); h.job = j.t; h.path = j.path; }
+    }
+    h.moving = h.path.length > 0;
+    h.cleaning = !h.moving && !!h.job;
+    if (h.moving) {
+      const [gx, gz] = h.path[0], ox = gx - h.x, oz = gz - h.z, d = Math.hypot(ox, oz), step = HELPER_SPEED * dt;
+      if (d > 0.001) { h.dx = ox / d; h.dz = oz / d; }
+      if (d > step) { h.x += h.dx * step; h.z += h.dz * step; } else [h.x, h.z] = h.path.shift();
+    } else if (h.job) {
+      h.dx = Math.sign(h.job.x - h.x); h.dz = Math.sign(h.job.z - h.z);
+      if ((h.job.progress += dt / HELPER_TIME) >= 1) this.cleaned(h.job);
+    }
+  }
+
+  // Strada più corta fino a una casella accanto al banco t.
+  route(from, t) {
+    const start = [Math.round(from.x), Math.round(from.z)], seen = new Set([String(start)]), todo = [[start, []]];
+    while (todo.length) {
+      const [[x, z], path] = todo.shift();
+      if (Math.abs(x - t.x) + Math.abs(z - t.z) === 1) return [...path, [x, z]];
+      for (const next of [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]]) {
+        if (seen.has(String(next)) || this.solid(...next)) continue;
+        seen.add(String(next));
+        todo.push([next, [...path, [x, z]]]);
+      }
+    }
+    return null;
+  }
+
   // I clienti entrano dalla porta a sinistra ed escono da quella a destra.
   updateCustomers(dt) {
     this.nextCustomer -= dt;
     // A bar vuoto il prossimo non si fa attendere troppo.
     if (this.customerId && !this.customers.length) this.nextCustomer = Math.min(this.nextCustomer, 2.5);
     if (this.nextCustomer <= 0 && !this.closed) {
-      const free = this.spots.filter((s) => !this.customers.some((c) => c.spot === s && c.state !== 'leaving')
-        && !s.tile.dirty.some((d) => d.side === s.side));
-      if (free.length) { this.addCustomer(free[Math.floor(this.random() * free.length)]); this.nextCustomer = this.plan.every; }
+      // Un posto è libero se è pulito e non c'è nessuno: a un tavolino non si aggiungono sconosciuti.
+      const free = this.tiles.filter((t) => 'DA'.includes(t.kind) && !t.dirty.length && !this.customers.some((c) => c.spot.tile === t && c.state !== 'leaving'));
+      if (free.length) {
+        const size = this.welcome(free[Math.floor(this.random() * free.length)]);
+        this.nextCustomer = this.plan.every * (size > 1 ? 1.4 : 1);
+      }
     }
     for (const c of this.customers) {
-      if (c.state === 'eating') { c.eat -= dt; if (c.eat <= 0) this.leave(c, true); continue; }
+      if (c.state === 'eating') { c.eat -= dt; if (c.eat <= 0) c.state = 'done'; continue; }
+      if (c.state === 'done') { // gli amici si aspettano e vanno via insieme
+        const friends = this.customers.filter((o) => o.party === c.party && o.state !== 'leaving');
+        if (friends.every((o) => o.state === 'done')) friends.forEach((o, i) => this.leave(o, true, i * 0.6));
+        continue;
+      }
       if (c.state === 'waiting') {
         c.left -= dt;
         if (c.left <= 0) { this.missed++; this.leave(c, false); this.emit('expired', { customer: c }); }
         continue;
       }
+      if ((c.pause -= dt) > 0) continue;
       const [gx, gz] = c.path[0], ox = gx - c.x, oz = gz - c.z, d = Math.hypot(ox, oz), step = WALK * dt;
       if (d > 0.001) { c.dx = ox / d; c.dz = oz / d; }
       if (d > step) { c.x += c.dx * step; c.z += c.dz * step; continue; }
@@ -168,25 +225,33 @@ export class Game {
     this.customers = this.customers.filter((c) => c.state !== 'gone');
   }
 
-  // Al bancone si beve; ai tavolini si mangia (finché non c'è la cucina, latte anche lì).
-  addCustomer(spot) {
-    const { drinks, foods, patience } = this.plan, pick = (list) => list[Math.floor(this.random() * list.length)];
-    const wants = [pick(spot.table && foods.length ? foods : drinks)];
-    if (spot.table && foods.length && this.random() < 0.2) wants.push(pick(drinks));
-    this.customers.push({
-      id: ++this.customerId, spot, wants, got: [], happy: true, state: 'entering',
-      x: 0, z: -0.3, dx: 0, dz: 1, left: patience, total: patience,
-      path: [[0, spot.aisle], [spot.x, spot.aisle], [spot.x, spot.z]],
-    });
+  // Al bancone arriva un gattino alla volta; al tavolino uno solo oppure una coppia di amici.
+  welcome(tile) {
+    const seats = this.spots.filter((s) => s.tile === tile);
+    const party = seats.length > 1 && this.random() < 0.5 ? seats : [seats[Math.floor(this.random() * seats.length)]];
+    party.forEach((s, i) => this.addCustomer(s, i, this.customerId + 1 - i));
     this.emit('enter');
+    return party.length;
   }
 
-  leave(c, happy) {
+  // Al bancone si beve, ai tavolini si mangia.
+  addCustomer(spot, place = 0, party = this.customerId + 1) {
+    const { drinks, foods, patience } = this.plan, list = spot.table ? foods : drinks;
+    this.customers.push({
+      id: ++this.customerId, party, spot, wants: [list[Math.floor(this.random() * list.length)]], got: [], pay: 0, happy: true, state: 'entering',
+      x: 0, z: -0.3, dx: 0, dz: 1, pause: place * 0.6, left: patience, total: patience,
+      path: [[0, spot.aisle], [spot.x, spot.aisle], [spot.x, spot.z]],
+    });
+  }
+
+  leave(c, happy, pause = 0) {
     const { spot } = c, door = this.w - 1;
     c.state = 'leaving';
     c.happy = happy;
+    c.pause = pause;
     c.path = [[spot.x, spot.aisle], [door, spot.aisle], [door, -0.3]];
-    if (spot.table && c.got.length) { spot.tile.dirty.push({ side: spot.side, items: c.got }); this.emit('dirty'); }
+    if (c.pay) { this.coins += c.pay; this.emit('paid', { x: spot.x, z: spot.z, points: c.pay }); c.pay = 0; }
+    if (c.got.length) { spot.tile.dirty.push({ side: spot.side, items: c.got }); this.emit('dirty'); }
     if (happy) this.emit('thanks', { customer: c });
   }
 
@@ -197,8 +262,8 @@ export class Game {
     c.got.push(item);
     // Prezzo pieno per metà dell'attesa, poi scende piano fino alla metà.
     const points = Math.round(RECIPES[dish].points * Math.min(1, 0.5 + c.left / c.total)) + this.plan.bonus;
-    this.coins += points;
-    this.emit('served', { points, customer: c });
+    c.pay += points; // paga quando se ne va
+    this.emit('served', { customer: c });
     if (!c.wants.length) { this.happy++; c.state = 'eating'; c.eat = c.eatTime = c.spot.table ? EAT_TIME : DRINK_TIME; }
     return true;
   }
@@ -211,7 +276,7 @@ export class Game {
     if (t.kind === 'D' || t.kind === 'A') { // qui si serve soltanto: niente si appoggia
       if (!c.held) return;
       const waiting = this.waitingAt(t);
-      if (!waiting.length) return this.emit('nobody');
+      if (!waiting.length) return this.emit(t.dirty.length ? 'needsCleaning' : 'nobody');
       if (!waiting.some((w) => this.serve(w, c.held))) return this.emit('wrong');
       c.held = null;
       return;
@@ -254,13 +319,14 @@ export class Game {
     const c = this.chef, t = this.target();
     if (this.over) return;
     if (t?.kind === 'C' && canChop(t.item) && !c.held) { c.chopping = true; return; }
-    if (t?.kind === 'A' && t.dirty.length) { c.cleaning = true; return; }
+    if (t?.dirty.length) { c.cleaning = true; return; }
     if (c.dashWait <= 0) { c.dash = DASH_TIME; c.dashWait = DASH_WAIT; c.chopping = false; this.emit('dash'); }
   }
 
   accepts(t, item) {
     if (t.kind === 'S') return item.type === 'sardine' && item.state === 'raw';
     if (t.kind === 'K') return item.type === 'bowl' && item.state === 'empty';
+    if (t.kind === 'M') return item.type === 'bowl' && item.state === 'full';
     if (t.kind === 'C') return item.type === 'sardine';
     return t.kind === '#';
   }

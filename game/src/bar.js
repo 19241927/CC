@@ -3,6 +3,7 @@ export const RECIPES = {
   latte: { name: 'Ciotolina di latte', bowl: 'full', points: 5 },
   fragola: { name: 'Latte alla fragola', bowl: 'strawberry', points: 9 },
   miele: { name: 'Latte e miele', bowl: 'honey', points: 11 },
+  cappuccino: { name: 'Cappuccino di latte', bowl: 'foam', points: 14 },
   sardine: { name: 'Sardine fresche', needs: ['sardine-raw'], points: 8 },
   griglia: { name: 'Sardine alla griglia', needs: ['sardine-cooked'], points: 13 },
   crostino: { name: 'Crostino di sardine', needs: ['bread-raw', 'sardine-chopped'], points: 18 },
@@ -10,29 +11,32 @@ export const RECIPES = {
 
 // L'albero: ogni ramo si compra da sinistra a destra.
 export const BRANCHES = {
-  bevande: { name: 'Bevande', items: ['fragola', 'bidone', 'miele'] },
+  bar: { name: 'Bar', items: ['fragola', 'bidone', 'miele', 'montalatte'] },
   cucina: { name: 'Cucina', items: ['sardine', 'griglia', 'crostino'] },
-  sala: { name: 'Sala', items: ['tavolo2', 'posti', 'tavolo3'] },
-  aiuti: { name: 'Comodità', items: ['straccio', 'scarpette', 'cuscini'] },
+  sala: { name: 'Sala', items: ['posti', 'tavolo2', 'tavolo3'] },
+  aiuti: { name: 'Comodità', items: ['straccio', 'scarpette', 'cuscini', 'aiutante'] },
 };
 export const UPGRADES = {
   fragola: { name: 'Latte alla fragola', cost: 50, text: 'Uno sciroppo rosa per una bevanda nuova.', hint: 'Novità: porta la ciotolina piena allo sciroppo di fragola!' },
   bidone: { name: 'Secondo bidone', cost: 60, text: 'Riempi due ciotoline insieme.' },
   miele: { name: 'Latte e miele', cost: 110, text: 'Un vasetto di miele per i più golosi.', hint: 'Novità: porta la ciotolina piena al vasetto di miele!' },
-  sardine: { name: 'Sardine fresche', cost: 40, text: 'Il primo piatto! Chi si siede ai tavolini ordina da mangiare.', hint: 'Novità: prendi un piatto, mettici le sardine e portalo al tavolino!' },
+  montalatte: { name: 'Montalatte', cost: 170, text: 'Un macchinario per il cappuccino di latte, con tanta schiuma.', hint: 'Novità: metti la ciotolina piena nel montalatte, a destra!' },
+  sardine: { name: 'Cucina e tavolino', cost: 40, text: 'Apre la cucina: arriva il primo tavolino, dove si mangiano le sardine.', hint: 'Novità: prendi un piatto, mettici le sardine e portalo al tavolino! Passa dal varco a destra' },
   griglia: { name: 'Griglia', cost: 90, text: 'Per le sardine alla griglia.', hint: 'Novità: metti una sardina sulla griglia, poi prendila con il piatto!' },
   crostino: { name: 'Pane e tagliere', cost: 150, text: 'Per il crostino di sardine.', hint: 'Novità: taglia la sardina e mettila nel piatto insieme al pane!' },
-  tavolo2: { name: 'Secondo tavolino', cost: 35, text: 'Due posti in più in sala.' },
-  posti: { name: 'Bancone più lungo', cost: 55, text: 'Due posti in più al bancone.' },
-  tavolo3: { name: 'Terzo tavolino', cost: 90, text: 'Altri due posti in sala.' },
-  straccio: { name: 'Straccio morbido', cost: 30, text: 'Pulisci i tavolini in metà tempo.' },
+  tavolo2: { name: 'Secondo tavolino', cost: 60, text: 'Un altro tavolino per chi viene a mangiare.', also: 'sardine' },
+  posti: { name: 'Un altro sgabello', cost: 35, text: 'Un posto in più al bancone.' },
+  tavolo3: { name: 'Terzo tavolino', cost: 100, text: 'Per una sala bella piena.' },
+  straccio: { name: 'Straccio morbido', cost: 30, text: 'Pulisci in metà tempo.' },
   scarpette: { name: 'Scarpette', cost: 60, text: 'Il tuo gattino cammina più veloce.' },
   cuscini: { name: 'Cuscini comodi', cost: 80, text: 'I clienti aspettano più volentieri e lasciano più mancia.' },
+  aiutante: { name: 'Gattino aiutante', cost: 180, text: 'Un amico che pulisce bancone e tavolini al posto tuo.', hint: 'È arrivato un aiutante: ci pensa lui a pulire!' },
 };
-export const needsFirst = (id) => { // cosa va comprato prima
+// Il primo acquisto che manca per sbloccare questo.
+export function missingFor(bar, id) {
   const { items } = Object.values(BRANCHES).find((b) => b.items.includes(id));
-  return items[items.indexOf(id) - 1] ?? null;
-};
+  return [items[items.indexOf(id) - 1], UPGRADES[id].also].find((k) => k && !bar.owned.includes(k)) ?? null;
+}
 
 export const DECOR = {
   piante: { name: 'Piante', cost: 20 },
@@ -69,8 +73,7 @@ export function validBar(saved) {
 }
 
 export function canBuy(bar, id) {
-  const first = needsFirst(id);
-  return !bar.owned.includes(id) && (!first || bar.owned.includes(first)) && bar.coins >= UPGRADES[id].cost;
+  return !bar.owned.includes(id) && !missingFor(bar, id) && bar.coins >= UPGRADES[id].cost;
 }
 export function buy(bar, id) {
   if (!canBuy(bar, id)) return false;
@@ -89,31 +92,33 @@ export function buyDecor(bar, id) {
 // Il locale è sempre lo stesso: i pezzi compaiono quando si comprano.
 // ~ sala  A tavolino  o arredo  D posto al bancone  # bancone  . cucina  1 partenza
 // G ciotoline  K bidone del latte  R fragola  H miele  P piatti  F sardine  B pane
-// S griglia  C tagliere  X cestino
+// S griglia  C tagliere  M montalatte  X cestino
 export function planDay(bar) {
   const has = (id) => bar.owned.includes(id), put = (id, kind) => (has(id) ? kind : '#');
-  const seat = put('posti', 'D');
+  // I tavolini servono per mangiare: arrivano con la cucina.
+  const table = (ok) => (has('sardine') && ok ? 'A' : '~');
   const map = [
     `~~~~${bar.decor.includes('acquario') ? 'o' : '~'}~${bar.decor.includes('tiragraffi') ? 'o' : '~'}~~~~`,
-    `~~${has('tavolo2') ? 'A' : '~'}~~A~~${has('tavolo3') ? 'A' : '~'}~~`,
+    `~~${table(has('tavolo2'))}~~${table(true)}~~${table(has('tavolo3'))}~~`,
     '~~~~~~~~~~~',
     '~~~~~~~~~~~',
     '~~~~~~~~~~~',
-    `#${seat}#D#D#${seat}#.#`,
-    `${put('griglia', 'S')}.........#`,
+    `#${put('posti', 'D')}#D#D#D#.#`,
+    `${put('griglia', 'S')}.........${put('montalatte', 'M')}`,
     `${put('griglia', 'S')}....1....${put('crostino', 'C')}`,
     'X.........#',
     `#G#K${put('bidone', 'K')}${put('fragola', 'R')}${put('miele', 'H')}${put('sardine', 'P')}${put('sardine', 'F')}${put('crostino', 'B')}#`,
   ];
-  const spots = map.join('').split('D').length - 1 + 2 * (map[1].split('A').length - 1);
+  const places = map.join('').match(/[DA]/g).length;
   return {
     map,
-    drinks: ['latte', 'fragola', 'miele'].filter((r) => r === 'latte' || has(r)),
+    drinks: ['latte', 'fragola', 'miele', ...(has('montalatte') ? ['cappuccino'] : [])].filter((r) => r === 'latte' || r === 'cappuccino' || has(r)),
     foods: ['sardine', 'griglia', 'crostino'].filter(has),
     time: 110,
-    every: Math.max(6.5, 13 - spots * 0.7),
+    every: Math.max(6.5, 11.5 - places * 0.7),
     patience: has('cuscini') ? 120 : 85,
     speed: has('scarpette') ? 4.5 : 3.7,
+    helper: has('aiutante'),
     cleanTime: has('straccio') ? 0.8 : 1.6,
     bonus: Math.floor(bar.decor.length / 2) + (has('cuscini') ? 1 : 0), // un bel locale fa lasciare più mancia
   };

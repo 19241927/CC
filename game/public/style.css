@@ -77,15 +77,18 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 #tree { flex: 1; min-height: 0; width: 100%; display: flex; }
 #tree svg { width: 5%; height: 100%; flex: none; } #tree path { fill: none; stroke: #a87440; stroke-width: 7; vector-effect: non-scaling-stroke; stroke-linecap: round; }
 #branches { flex: 1; display: flex; flex-direction: column; }
-.branch { flex: 1; min-height: 0; display: flex; align-items: center; gap: 24px; }
-.branch strong { width: 92px; flex: none; padding: 5px 0; border-radius: 8px; background: #a87440; color: #fff; font-size: 14px; }
-.node { position: relative; flex: 1 1 0; min-width: 0; height: calc(100% - 9px); max-height: 60px; display: flex; align-items: center; gap: 4px; padding: 0 8px 0 4px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 2px #dcc9a4; text-align: left; font-size: 13px; line-height: 1.15; }
-.node::before { content: ''; position: absolute; right: 100%; top: 50%; width: 24px; height: 7px; margin-top: -3px; background: #a87440; }
+.branch { flex: 1; min-height: 0; display: flex; align-items: center; gap: 16px; }
+.branch strong { width: 82px; flex: none; padding: 5px 0; border-radius: 8px; background: #a87440; color: #fff; font-size: 13px; }
+.gap { flex: 1 1 0; }
+.node { position: relative; flex: 1 1 0; min-width: 0; height: calc(100% - 9px); max-height: 60px; display: flex; align-items: center; gap: 4px; padding: 0 4px 0 2px; border-radius: 12px; background: #fff; box-shadow: inset 0 0 0 2px #dcc9a4; text-align: left; font-size: 12px; line-height: 1.12; }
+.node::before { content: ''; position: absolute; right: 100%; top: 50%; width: 16px; height: 7px; margin-top: -3px; background: #a87440; }
 .node.locked::before { background: #e2d5bb; }
-.node img { width: 46px; height: 46px; flex: none; } .node span { min-width: 0; } .node > span > .coins, .node em { display: flex; font-size: 12px; margin-top: 2px; font-style: normal; }
+.node img { width: 40px; height: 40px; flex: none; } .node span { min-width: 0; } .node > span > .coins, .node em { display: flex; font-size: 12px; margin-top: 2px; font-style: normal; }
 .node .coin { width: 11px; height: 11px; } .node em { color: #2f7d48; }
 .node.owned { background: #dcefd9; box-shadow: inset 0 0 0 2px #7dbb83; } .node.ready { background: #ffeebc; box-shadow: inset 0 0 0 2px var(--gold); }
 .node.locked { background: #f4ecda; } .node.locked > * { opacity: .5; } .node.on { box-shadow: inset 0 0 0 3px var(--ink); }
 #menu.tree footer { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 14px; text-align: left; font-size: 14px; } footer p { margin-right: auto; } footer p b { font-weight: 800; } footer em { font-style: normal; opacity: .7; }
 
 footer .go { display: flex; align-items: center; gap: 8px; flex: none; }
+.flying { position: absolute; left: -9px; top: -9px; width: 19px; height: 19px; pointer-events: none; z-index: 3; }
+.gain { position: absolute; font-size: 22px; font-weight: 900; color: #fff; text-shadow: 0 2px 0 #8a5a10, 0 0 6px #8a5a10; pointer-events: none; z-index: 3; }

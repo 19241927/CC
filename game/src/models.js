@@ -46,6 +46,10 @@ export function itemModel(item) {
     cyl(g, 0.28, 0.28, 0.025, 10, '#b5d2f2', 0, 0.165, 0);
     cyl(g, 0.235, 0.235, 0.012, 10, { empty: '#4a76ae', strawberry: '#f7afc0', honey: '#f4c95d' }[state] ?? '#fffef8', 0, 0.176, 0);
     if (state === 'strawberry') strawberry(g, 0.03, 0.22, 0, 1);
+    if (state === 'foam') { // schiuma alta con la zampina di cacao
+      for (const [x, z, k] of [[0, 0, 0.17], [0.12, 0.05, 0.1], [-0.12, 0.04, 0.1], [0.03, -0.12, 0.1], [0, 0.13, 0.09]]) ball(g, k, '#fffef8', x, 0.19, z).scale.y = 0.55;
+      cyl(g, 0.06, 0.06, 0.02, 7, '#8a5a3c', 0, 0.285, 0.03); for (const x of [-0.07, 0, 0.07]) cyl(g, 0.025, 0.025, 0.02, 6, '#8a5a3c', x, 0.28, -0.06 + Math.abs(x) * 0.4);
+    }
     if (state === 'honey') { cyl(g, 0.12, 0.13, 0.014, 7, '#e59a1f', 0, 0.187, 0); ball(g, 0.05, '#e59a1f', 0.03, 0.2, 0); }
     const f = sardine(g, '#fff3df', '#fff3df', 0.09); f.scale.setScalar(0.42); f.position.z = 0.235;
   } else if (type === 'plate') {
@@ -98,6 +102,10 @@ export function stationModel(kind, counter = '#8a5a3c', cushions = false) {
     cyl(g, 0.2, 0.2, 0.08, 9, '#6f9fd8', 0, H + 0.74, -0.24); cyl(g, 0.292, 0.292, 0.07, 9, '#6f9fd8', 0, H + 0.42, -0.24);
     box(g, 0.07, 0.07, 0.2, '#c9a03c', 0, H + 0.34, 0.1); box(g, 0.16, 0.04, 0.04, '#c9a03c', 0, H + 0.4, 0.12);
     const jet = cyl(g, 0.025, 0.03, 0.16, 6, '#ffffff', 0, H + 0.24, 0.18); jet.name = 'jet'; jet.visible = false;
+  } else if (kind === 'M') { // montalatte: la ciotolina va sotto il beccuccio
+    box(g, 0.78, 0.62, 0.3, '#e8706a', 0, H + 0.31, -0.3); box(g, 0.78, 0.16, 0.66, '#e8706a', 0, H + 0.62, -0.12); box(g, 0.7, 0.03, 0.56, '#5d6672', 0, H + 0.015, 0.1);
+    box(g, 0.5, 0.05, 0.4, '#fff3df', 0, H + 0.72, -0.14); cyl(g, 0.05, 0.03, 0.14, 7, '#dfe6ea', 0, H + 0.48, 0.1); ball(g, 0.06, '#f0b93f', 0.26, H + 0.62, 0.22, 0); ball(g, 0.045, '#fff3df', -0.26, H + 0.62, 0.22, 0);
+    cyl(g, 0.02, 0.02, 0.36, 6, '#dfe6ea', 0.32, H + 0.36, 0.12);
   } else if (kind === 'R') { // sciroppo di fragola
     cyl(g, 0.15, 0.17, 0.4, 8, '#ef7f98', -0.16, H + 0.2, -0.12); cyl(g, 0.06, 0.13, 0.14, 8, '#ef7f98', -0.16, H + 0.47, -0.12); cyl(g, 0.07, 0.07, 0.07, 8, '#fff3df', -0.16, H + 0.57, -0.12);
     box(g, 0.2, 0.16, 0.02, '#fff3df', -0.16, H + 0.22, 0.05); cyl(g, 0.21, 0.15, 0.1, 9, '#fff3df', 0.2, H + 0.05, 0.16);
@@ -124,8 +132,10 @@ export function stationModel(kind, counter = '#8a5a3c', cushions = false) {
 }
 // Figurine per l'albero dei miglioramenti.
 export function iconModel(id) {
-  const g = new THREE.Group(), part = (kind, k, y) => { const m = stationModel(kind); if ('KRH'.includes(kind)) m.remove(...m.children.slice(0, 2)); m.scale.setScalar(k); m.position.y = y; g.add(m); };
+  const g = new THREE.Group(), part = (kind, k, y) => { const m = stationModel(kind); if ('KRHM'.includes(kind)) m.remove(...m.children.slice(0, 2)); m.scale.setScalar(k); m.position.y = y; g.add(m); };
   if (id === 'bidone') part('K', 0.62, -0.5);
+  else if (id === 'montalatte') part('M', 0.58, -0.46);
+  else if (id === 'aiutante') { const c = catModel(HELPER_LOOK).group; c.scale.setScalar(0.34); g.add(c); }
   else if (id === 'fragola-ingrediente') part('R', 0.7, -0.54);
   else if (id === 'miele-ingrediente') part('H', 0.75, -0.58);
   else if (id.startsWith('tavolo')) part('A', 0.36, 0);
@@ -139,15 +149,16 @@ export function iconModel(id) {
 // Dove si appoggia un oggetto su ciascun banco.
 export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0 }[kind] ?? 0);
 
-// Quello che resta sul tavolino: stoviglie vuote e briciole.
-export function dirtModel(dirty) {
+// Quello che resta sul tavolino o al bancone: stoviglie vuote e briciole.
+export function dirtModel(dirty, bar) {
   const g = new THREE.Group();
+  if (bar) g.position.y = 0.26;
   for (const { side, items } of dirty) {
     items.forEach((it, i) => {
       const m = itemModel(it.type === 'bowl' ? { type: 'bowl', state: 'empty' } : { type: 'plate', contents: [] });
       m.position.set(side * 0.24, 0.56 + i * 0.09, 0.05); m.rotation.set(0.06, side, 0.08 * side); m.scale.setScalar(0.72); g.add(m);
     });
-    for (let i = 0; i < 6; i++) box(g, 0.05, 0.025, 0.04, i % 2 ? '#b9773a' : '#fffef8', side * (0.1 + (i * 0.37 % 1) * 0.28), 0.565, 0.16 + (i * 0.61 % 1) * 0.2).rotation.y = i;
+    for (let i = 0; i < 6; i++) box(g, 0.05, 0.025, 0.04, i % 2 && !bar ? '#b9773a' : '#fffef8', (side || (i % 2 ? 1 : -1)) * (0.1 + (i * 0.37 % 1) * 0.28), 0.565, 0.16 + (i * 0.61 % 1) * 0.2).rotation.y = i;
   }
   return g;
 }
@@ -174,6 +185,7 @@ export const CHOICES = {
   apron: { label: 'Grembiule', colors: ['#3f7f78', '#e8706a', '#f0b93f', '#5b6fb5', '#8a5a3c', '#33283d', '#d97fa8', '#ffffff'] },
   extra: { label: 'Accessorio', names: { beret: 'Basco', cap: 'Cappellino', bow: 'Fiocco', flower: 'Fiore', glasses: 'Occhiali', scarf: 'Sciarpa', none: 'Niente' } },
 };
+export const HELPER_LOOK = { coat: 'smoking', eyes: '#d9a32b', socks: 'no', shirt: '#f0b93f', apron: '#d97fa8', extra: 'bow' };
 export const DEFAULT_LOOK = { coat: 'arancione', eyes: '#4f9a58', socks: 'no', shirt: '#ffffff', apron: '#3f7f78', extra: 'beret' };
 const options = (k) => CHOICES[k].colors ?? Object.keys(CHOICES[k].names);
 
