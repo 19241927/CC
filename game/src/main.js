@@ -406,7 +406,7 @@ function hud() {
   const c = game.chef, t = game.target();
   const look = c.held ? iconOf(c.held) : null;
   setButton('grab', !c.held ? 'Prendi' : t?.kind === 'D' ? 'Servi' : t?.kind === 'X' ? 'Butta' : 'Posa', look);
-  $('orders').classList.toggle('see-through', c.z < game.h - 7); // barista in sala, dietro ai fumetti
+  $('orders').classList.toggle('see-through', c.z < game.barZ - 0.5); // barista in sala, dietro ai fumetti
   setButton('act', t?.kind === 'C' && t.item?.state === 'raw' && !c.held ? 'Taglia' : t?.kind === 'A' ? 'Pulisci' : 'Scatta');
 
   const box = $('orders'), waiting = game.customers.filter((c) => c.state === 'waiting');
@@ -425,7 +425,7 @@ function hud() {
 }
 
 // ---------- menu ----------
-const SAVE = 'miao-bar';
+const SAVE = 'miao-bar-2';
 const save = read(SAVE) || {};
 const starRow = (n, cls = '') => `<div class="stars ${cls}">${[1, 2, 3].map((i) => (i <= n ? '<em>★</em>' : '★')).join('')}</div>`;
 
@@ -440,7 +440,7 @@ function setMode(m, html = '') {
 function menu() {
   setMode('menu', `<h1>Miao Bar</h1><div class="cards">${LEVELS.map((l, i) => {
     const locked = i > 0 && !(save[i - 1]?.stars > 0);
-    return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Prendi una stella nel bar prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
+    return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Serve una stella nel bar prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
   }).join('')}</div><button class="go" data-cat>Il mio gattino</button><small>Versione 1.${VERSION}</small>`);
 }
 // ---------- il mio gattino ----------

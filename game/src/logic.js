@@ -40,6 +40,7 @@ export class Game {
     this.delivered = 0;
     this.failed = 0;
     this.stools = this.tiles.filter((t) => t.kind === 'A').flatMap((t) => [-1, 1].map((side) => ({ x: t.x + side * 0.78, z: t.z, side, table: t })));
+    this.barZ = this.tiles.find((t) => t.kind === 'D').z;
     this.customers = [];
     this.nextCustomer = 0.5;
     this.customerId = 0;
