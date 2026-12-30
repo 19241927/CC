@@ -1,49 +1,57 @@
-// Regole del gioco, senza grafica.
-import { RECIPES } from './levels.js';
+// Regole di una giornata al bar, senza grafica.
+import { RECIPES } from './bar.js';
 
-export const CHOP_TIME = 1.5, CLEAN_TIME = 1.2, CLEAN_TIP = 5;
-const SPEED = 3.7, DASH_SPEED = 9, DASH_TIME = 0.16, DASH_WAIT = 0.6, RADIUS = 0.32;
-const WALK = 2.6; // velocità dei clienti
-const EAT_TIME = 5.5, SNACK_TIME = 2.5; // al tavolino, oppure in piedi se è tutto pieno
+export const CHOP_TIME = 1.5, CLEAN_TIP = 1;
+const DASH_SPEED = 9, DASH_TIME = 0.16, DASH_WAIT = 0.6, RADIUS = 0.32;
+const WALK = 2.3; // velocità dei clienti
+const DRINK_TIME = 4.5, EAT_TIME = 7;
 const FLOOR = '.~';
 const SOURCES = { F: ['sardine', 'raw'], B: ['bread', 'raw'], G: ['bowl', 'empty'] };
-// Banchi che lavorano da soli: stato -> [stato dopo, secondi].
-const TIMED = {
-  K: { empty: ['full', 2.5] },
-  S: { raw: ['cooked', 6], cooked: ['burnt', 7] },
-};
+const TOPPINGS = { R: 'strawberry', H: 'honey' };
+// Banchi che lavorano da soli: stato -> [stato dopo, secondi]. Niente brucia e niente trabocca.
+const TIMED = { K: { empty: ['full', 2.5] }, S: { raw: ['cooked', 6] } };
 
 const isPlate = (i) => i?.type === 'plate';
 const canChop = (i) => i?.type === 'sardine' && i.state === 'raw';
 
 // Quale ricetta è questo oggetto, se è pronto da servire.
 export function dishOf(item) {
-  if (item?.type === 'bowl') return item.state === 'full' ? 'latte' : null;
-  if (!isPlate(item)) return null;
-  const got = [...item.contents].sort().join();
-  return Object.keys(RECIPES).find((k) => RECIPES[k].needs && [...RECIPES[k].needs].sort().join() === got) ?? null;
+  const got = isPlate(item) && [...item.contents].sort().join();
+  return Object.keys(RECIPES).find((k) => {
+    const { bowl, needs } = RECIPES[k];
+    return bowl ? item?.type === 'bowl' && item.state === bowl : got !== false && [...needs].sort().join() === got;
+  }) ?? null;
 }
 
 export class Game {
-  constructor(level, random = Math.random) {
-    this.level = level;
+  constructor(plan, random = Math.random) {
+    this.plan = plan;
     this.random = random;
     this.tiles = [];
-    this.w = level.map[0].length;
-    this.h = level.map.length;
-    level.map.forEach((row, z) => [...row].forEach((kind, x) => {
-      if (kind === '1') { this.chef = { x, z, dx: 0, dz: 1, held: null, moving: false, chopping: false, cleaning: false, dash: 0, dashWait: 0 }; kind = '.'; }
+    this.w = plan.map[0].length;
+    this.h = plan.map.length;
+    plan.map.forEach((row, z) => [...row].forEach((kind, x) => {
+      if (kind === '1') {
+        this.chef = { x, z, dx: 0, dz: 1, held: null, moving: false, chopping: false, cleaning: false, dash: 0, dashWait: 0 };
+        kind = '.';
+      }
       this.tiles.push({ kind, x, z, item: null, progress: 0, dirty: [] });
     }));
-    this.time = level.time;
-    this.score = 0;
-    this.delivered = 0;
-    this.failed = 0;
-    this.stools = this.tiles.filter((t) => t.kind === 'A').flatMap((t) => [-1, 1].map((side) => ({ x: t.x + side * 0.78, z: t.z, side, table: t })));
     this.barZ = this.tiles.find((t) => t.kind === 'D').z;
+    // Dove si può accomodare un cliente: al bancone o a un tavolino.
+    this.spots = this.tiles.flatMap((t) => {
+      if (t.kind === 'D') return [{ tile: t, table: false, side: 0, x: t.x, z: t.z - 0.95, dx: 0, dz: 1, aisle: t.z - 2 }];
+      if (t.kind === 'A') return [-1, 1].map((side) => ({ tile: t, table: true, side, x: t.x + side * 0.78, z: t.z, dx: -side, dz: 0, aisle: t.z + 1 }));
+      return [];
+    });
+    this.time = plan.time;
+    this.coins = 0;
+    this.happy = 0;
+    this.missed = 0;
     this.customers = [];
-    this.nextCustomer = 0.5;
+    this.nextCustomer = 1;
     this.customerId = 0;
+    this.closed = false;
     this.over = false;
     this.events = [];
   }
@@ -51,15 +59,17 @@ export class Game {
   tile(x, z) { return x < 0 || z < 0 || x >= this.w || z >= this.h ? null : this.tiles[z * this.w + x]; }
   solid(x, z) { const t = this.tile(x, z); return !t || !FLOOR.includes(t.kind); }
   emit(type, data = {}) { this.events.push({ type, ...data }); }
+  waitingAt(tile) { return this.customers.filter((c) => c.spot.tile === tile && c.state === 'waiting'); }
 
-  // Il banco davanti allo chef, tollerante sugli angoli.
+  // Il banco davanti al barista, tollerante sugli angoli.
   target() {
     const c = this.chef;
     let best = null, bestScore = 0.45;
     const cx = Math.round(c.x), cz = Math.round(c.z);
     for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
       const t = this.tile(x, z);
-      if (!t || FLOOR.includes(t.kind) || (t.kind === 'A' && !t.dirty.length)) continue;
+      if (!t || (FLOOR + 'o').includes(t.kind)) continue;
+      if (t.kind === 'A' && !t.dirty.length && !this.waitingAt(t).length) continue;
       const ox = x - c.x, oz = z - c.z, d = Math.hypot(ox, oz);
       if (d > 1.35) continue;
       const s = (ox * c.dx + oz * c.dz) / d - (d - 0.8) * 0.5;
@@ -73,8 +83,10 @@ export class Game {
     this.move(dt, mx, mz);
     this.work(dt);
     this.updateCustomers(dt);
-    this.time -= dt;
-    if (this.time <= 0) { this.time = 0; this.over = true; this.emit('over'); }
+    this.time = Math.max(0, this.time - dt);
+    if (!this.time && !this.closed) { this.closed = true; this.emit('closing'); }
+    // Si chiude con calma: chi è già dentro finisce.
+    if (this.closed && !this.customers.length) { this.over = true; this.emit('over'); }
   }
 
   move(dt, mx, mz) {
@@ -83,7 +95,7 @@ export class Game {
     c.dash = Math.max(0, c.dash - dt);
     c.dashWait = Math.max(0, c.dashWait - dt);
     if (c.moving) { c.dx = mx / len; c.dz = mz / len; c.chopping = c.cleaning = false; }
-    let v = c.moving ? SPEED * Math.min(1, len) : 0;
+    let v = c.moving ? this.plan.speed * Math.min(1, len) : 0;
     if (c.dash > 0) v = DASH_SPEED;
     if (!v) return;
     c.x += c.dx * v * dt;
@@ -113,10 +125,10 @@ export class Game {
     }
     if (c.cleaning) {
       const t = this.target();
-      if (t?.kind !== 'A') c.cleaning = false;
-      else if ((t.progress += dt / CLEAN_TIME) >= 1) {
+      if (t?.kind !== 'A' || !t.dirty.length) c.cleaning = false;
+      else if ((t.progress += dt / this.plan.cleanTime) >= 1) {
         t.dirty = []; t.progress = 0; c.cleaning = false;
-        this.score += CLEAN_TIP;
+        this.coins += CLEAN_TIP;
         this.emit('cleaned', { tile: t, points: CLEAN_TIP });
       }
     }
@@ -124,33 +136,25 @@ export class Game {
       const step = t.item && TIMED[t.kind]?.[t.item.state];
       if (!step) continue;
       t.progress += dt / step[1];
-      if (t.progress >= 1) {
-        [t.item.state] = step;
-        t.progress = 0;
-        this.emit(t.item.state === 'burnt' ? 'burnt' : 'ready', { tile: t });
-      }
+      if (t.progress >= 1) { [t.item.state] = step; t.progress = 0; this.emit('ready', { tile: t }); }
     }
   }
 
-  // I clienti entrano dalla porta a sinistra, aspettano al bancone ed escono da quella a destra.
+  // I clienti entrano dalla porta a sinistra ed escono da quella a destra.
   updateCustomers(dt) {
     this.nextCustomer -= dt;
-    const free = this.tiles.filter((t) => t.kind === 'D' && !this.customers.some((c) => c.seat === t && c.atBar));
-    const empty = !this.customers.some((c) => c.state !== 'leaving');
-    if (free.length && (this.nextCustomer <= 0 || (empty && this.customerId && this.nextCustomer > 1.5))) {
-      if (this.nextCustomer > 0) this.nextCustomer = 1.5; // bar vuoto: il prossimo arriva prima
-      else { this.addCustomer(free[Math.floor(this.random() * free.length)]); this.nextCustomer = this.level.every; }
+    // A bar vuoto il prossimo non si fa attendere troppo.
+    if (this.customerId && !this.customers.length) this.nextCustomer = Math.min(this.nextCustomer, 2.5);
+    if (this.nextCustomer <= 0 && !this.closed) {
+      const free = this.spots.filter((s) => !this.customers.some((c) => c.spot === s && c.state !== 'leaving')
+        && !s.tile.dirty.some((d) => d.side === s.side));
+      if (free.length) { this.addCustomer(free[Math.floor(this.random() * free.length)]); this.nextCustomer = this.plan.every; }
     }
     for (const c of this.customers) {
       if (c.state === 'eating') { c.eat -= dt; if (c.eat <= 0) this.leave(c, true); continue; }
       if (c.state === 'waiting') {
         c.left -= dt;
-        if (c.left <= 0 && c.state === 'waiting') {
-          this.score = Math.max(0, this.score - 10);
-          this.failed++;
-          this.leave(c, false);
-          this.emit('expired', { customer: c });
-        }
+        if (c.left <= 0) { this.missed++; this.leave(c, false); this.emit('expired', { customer: c }); }
         continue;
       }
       const [gx, gz] = c.path[0], ox = gx - c.x, oz = gz - c.z, d = Math.hypot(ox, oz), step = WALK * dt;
@@ -159,70 +163,56 @@ export class Game {
       [c.x, c.z] = c.path.shift();
       if (c.path.length) continue;
       if (c.state === 'leaving') c.state = 'gone';
-      else if (c.state === 'carrying') { c.state = 'eating'; c.eat = c.eatTime = EAT_TIME; c.dx = -c.stool.side; c.dz = 0; }
-      else { c.state = 'waiting'; c.dx = 0; c.dz = 1; this.emit('order', { customer: c }); }
+      else { c.state = 'waiting'; c.dx = c.spot.dx; c.dz = c.spot.dz; this.emit('order', { customer: c }); }
     }
     this.customers = this.customers.filter((c) => c.state !== 'gone');
   }
 
-  addCustomer(seat) {
-    const list = this.level.recipes, pick = () => list[Math.floor(this.random() * list.length)];
-    const wants = [this.customerId ? pick() : list[0]]; // il primo chiede la cosa più facile
-    if (this.customerId && this.random() < this.level.double) wants.push(pick());
+  // Al bancone si beve; ai tavolini si mangia (finché non c'è la cucina, latte anche lì).
+  addCustomer(spot) {
+    const { drinks, foods, patience } = this.plan, pick = (list) => list[Math.floor(this.random() * list.length)];
+    const wants = [pick(spot.table && foods.length ? foods : drinks)];
+    if (spot.table && foods.length && this.random() < 0.2) wants.push(pick(drinks));
     this.customers.push({
-      id: ++this.customerId, seat, wants, got: [], atBar: true, stool: null, happy: true, state: 'entering',
-      x: 0, z: -0.3, dx: 0, dz: 1,
-      path: [[0, seat.z - 2], [seat.x, seat.z - 2], [seat.x, seat.z - 0.95]], left: this.level.patience, total: this.level.patience,
+      id: ++this.customerId, spot, wants, got: [], happy: true, state: 'entering',
+      x: 0, z: -0.3, dx: 0, dz: 1, left: patience, total: patience,
+      path: [[0, spot.aisle], [spot.x, spot.aisle], [spot.x, spot.z]],
     });
     this.emit('enter');
   }
 
-  // Servito: porta il cibo a un posto libero e pulito, se c'è.
-  settle(c) {
-    const free = this.stools.filter((s) => !this.customers.some((o) => o.stool === s) && !s.table.dirty.some((d) => d.side === s.side));
-    if (!free.length) { c.state = 'eating'; c.eat = c.eatTime = SNACK_TIME; return; }
-    c.stool = free.reduce((a, b) => (Math.abs(a.x - c.x) <= Math.abs(b.x - c.x) ? a : b));
-    const back = c.seat.z - 2;
-    c.state = 'carrying';
-    c.atBar = false;
-    c.path = [[c.x, back], [c.stool.x, back], [c.stool.x, c.stool.z]];
-  }
-
   leave(c, happy) {
+    const { spot } = c, door = this.w - 1;
     c.state = 'leaving';
     c.happy = happy;
-    c.atBar = false;
-    if (c.stool) { c.stool.table.dirty.push({ side: c.stool.side, items: c.got }); this.emit('dirty'); }
-    c.stool = null;
-    const back = c.seat.z - 2, door = this.w - 1;
-    c.path = [[c.x, back], [door, back], [door, -0.3]];
+    c.path = [[spot.x, spot.aisle], [door, spot.aisle], [door, -0.3]];
+    if (spot.table && c.got.length) { spot.tile.dirty.push({ side: spot.side, items: c.got }); this.emit('dirty'); }
     if (happy) this.emit('thanks', { customer: c });
   }
-  waitingAt(tile) { return this.customers.find((c) => c.seat === tile && c.state === 'waiting'); }
 
   serve(c, item) {
     const dish = dishOf(item), i = dish ? c.wants.indexOf(dish) : -1;
     if (i < 0) return false;
     c.wants.splice(i, 1);
     c.got.push(item);
-    const points = RECIPES[dish].points + Math.ceil(5 * c.left / c.total);
-    this.score += points;
+    // Prezzo pieno per metà dell'attesa, poi scende piano fino alla metà.
+    const points = Math.round(RECIPES[dish].points * Math.min(1, 0.5 + c.left / c.total)) + this.plan.bonus;
+    this.coins += points;
     this.emit('served', { points, customer: c });
-    if (!c.wants.length) { this.delivered++; this.settle(c); }
+    if (!c.wants.length) { this.happy++; c.state = 'eating'; c.eat = c.eatTime = c.spot.table ? EAT_TIME : DRINK_TIME; }
     return true;
   }
 
-  // Tasto principale: prendi / posa.
+  // Tasto principale: prendi / posa / servi.
   grab() {
     const c = this.chef, t = this.target();
     if (this.over || !t) return;
     c.chopping = c.cleaning = false;
-    if (t.kind === 'A') return this.emit('no');
-    const customer = t.kind === 'D' && this.waitingAt(t);
-    if (t.kind === 'D') { // qui si serve soltanto: niente si appoggia
+    if (t.kind === 'D' || t.kind === 'A') { // qui si serve soltanto: niente si appoggia
       if (!c.held) return;
-      if (!customer) return this.emit('nobody');
-      if (!this.serve(customer, c.held)) return this.emit('wrong');
+      const waiting = this.waitingAt(t);
+      if (!waiting.length) return this.emit('nobody');
+      if (!waiting.some((w) => this.serve(w, c.held))) return this.emit('wrong');
       c.held = null;
       return;
     }
@@ -231,6 +221,12 @@ export class Game {
       else if (c.held) c.held = null;
       else return;
       return this.emit('trash');
+    }
+    if (TOPPINGS[t.kind]) {
+      if (!c.held) return;
+      if (c.held.type !== 'bowl' || c.held.state !== 'full') return this.emit('no');
+      c.held.state = TOPPINGS[t.kind];
+      return this.emit('topping', { tile: t });
     }
     // Un piatto in mano prende l'ingrediente, e viceversa.
     if (isPlate(c.held) && t.item && this.addTo(c.held, t.item)) { t.item = null; t.progress = 0; return this.emit('pick'); }
@@ -246,7 +242,7 @@ export class Game {
       c.held = null;
       return this.emit('drop');
     }
-    if (t.item) { c.held = t.item; t.item = null; t.progress = 0; } 
+    if (t.item) { c.held = t.item; t.item = null; t.progress = 0; }
     else if (SOURCES[t.kind]) c.held = { type: SOURCES[t.kind][0], state: SOURCES[t.kind][1] };
     else if (t.kind === 'P') c.held = { type: 'plate', contents: [] };
     else return;
@@ -258,7 +254,7 @@ export class Game {
     const c = this.chef, t = this.target();
     if (this.over) return;
     if (t?.kind === 'C' && canChop(t.item) && !c.held) { c.chopping = true; return; }
-    if (t?.kind === 'A') { c.cleaning = true; return; }
+    if (t?.kind === 'A' && t.dirty.length) { c.cleaning = true; return; }
     if (c.dashWait <= 0) { c.dash = DASH_TIME; c.dashWait = DASH_WAIT; c.chopping = false; this.emit('dash'); }
   }
 
@@ -277,6 +273,4 @@ export class Game {
     plate.contents = next;
     return true;
   }
-
-  stars() { return this.level.stars.filter((s) => this.score >= s).length; }
 }

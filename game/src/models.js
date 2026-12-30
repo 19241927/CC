@@ -28,6 +28,10 @@ function sardine(g, body = '#8fb4cf', belly = '#e6eef2', y = 0.07) {
   ball(f, 0.02, '#2b2430', 0.13, 0.035, 0.045, 0);
   f.position.y = y; g.add(f); return f;
 }
+function strawberry(g, x, y, z, k) {
+  const b = cone(g, 0.075 * k, 0.13 * k, 7, '#e2453f', x, y, z); b.rotation.x = Math.PI;
+  cone(g, 0.06 * k, 0.035 * k, 5, '#5f9e58', x, y + 0.075 * k, z);
+}
 const COOKED = ['#a8682f', '#d79a52'], BURNT = ['#1f1b1d', '#2f292b'];
 function slices(g, y) {
   for (let i = 0; i < 4; i++) cyl(g, 0.065, 0.065, 0.04, 7, i % 2 ? '#8fb4cf' : '#e6a7a0', (i - 1.5) * 0.09, y + 0.02 + (i % 2) * 0.012, (i % 2 - 0.5) * 0.09);
@@ -40,7 +44,9 @@ export function itemModel(item) {
     // Ciotolina da gatto: larga, bassa, con il pesciolino davanti.
     cyl(g, 0.27, 0.19, 0.15, 10, '#6f9fd8', 0, 0.085, 0); cyl(g, 0.21, 0.23, 0.03, 10, '#5784bd', 0, 0.015, 0);
     cyl(g, 0.28, 0.28, 0.025, 10, '#b5d2f2', 0, 0.165, 0);
-    cyl(g, 0.235, 0.235, 0.012, 10, state === 'empty' ? '#4a76ae' : '#fffef8', 0, 0.176, 0);
+    cyl(g, 0.235, 0.235, 0.012, 10, { empty: '#4a76ae', strawberry: '#f7afc0', honey: '#f4c95d' }[state] ?? '#fffef8', 0, 0.176, 0);
+    if (state === 'strawberry') strawberry(g, 0.03, 0.22, 0, 1);
+    if (state === 'honey') { cyl(g, 0.12, 0.13, 0.014, 7, '#e59a1f', 0, 0.187, 0); ball(g, 0.05, '#e59a1f', 0.03, 0.2, 0); }
     const f = sardine(g, '#fff3df', '#fff3df', 0.09); f.scale.setScalar(0.42); f.position.z = 0.235;
   } else if (type === 'plate') {
     cyl(g, 0.32, 0.22, 0.05, 12, '#ffffff', 0, 0.025, 0);
@@ -63,19 +69,21 @@ export function itemModel(item) {
 }
 
 const H = 0.8; // altezza dei banchi
-export function stationModel(kind) {
+const shade = (color, k) => `#${new THREE.Color(color).multiplyScalar(k).getHexString()}`;
+export { shade };
+export function stationModel(kind, counter = '#8a5a3c', cushions = false) {
   const g = new THREE.Group();
   if (kind === 'A') { // tavolino con due sgabelli
     cyl(g, 0.46, 0.46, 0.07, 10, '#f0d3a2', 0, 0.52, 0); cyl(g, 0.06, 0.2, 0.5, 7, '#8a5a3c', 0, 0.25, 0);
     cyl(g, 0.05, 0.04, 0.1, 7, '#6f9fd8', 0, 0.6, -0.3); ball(g, 0.07, '#f0b93f', 0, 0.71, -0.3, 0);
-    for (const s of [-0.78, 0.78]) { cyl(g, 0.2, 0.2, 0.07, 9, '#e8706a', s, 0.31, 0); cyl(g, 0.05, 0.14, 0.28, 7, '#8a5a3c', s, 0.14, 0); }
+    for (const s of [-0.78, 0.78]) { cyl(g, 0.2, 0.2, 0.07, 9, '#e8706a', s, 0.31, 0); cyl(g, 0.05, 0.14, 0.28, 7, '#8a5a3c', s, 0.14, 0); if (cushions) cyl(g, 0.22, 0.24, 0.07, 8, '#f0b93f', s, 0.37, 0); }
     return g;
   }
   const bar = kind === 'D' || kind === '#';
   const crate = { F: ['sardine', '#4f86a6'], B: ['bread', '#b9772f'] }[kind];
-  box(g, 1, H - 0.1, 1, crate ? crate[1] : kind === 'S' ? '#59616e' : '#8a5a3c', 0, (H - 0.1) / 2, 0);
+  box(g, 1, H - 0.1, 1, crate ? crate[1] : kind === 'S' ? '#59616e' : counter, 0, (H - 0.1) / 2, 0);
   box(g, 1, 0.1, 1, kind === 'S' ? '#3a404a' : '#f0d3a2', 0, H - 0.05, 0);
-  if (bar) for (const x of [-0.3, 0, 0.3]) box(g, 0.22, 0.46, 0.03, '#a06c48', x, 0.36, 0.5);
+  if (bar) for (const x of [-0.3, 0, 0.3]) box(g, 0.22, 0.46, 0.03, shade(counter, 1.3), x, 0.36, 0.5);
   if (kind === 'D') { // tovaglietta: segna dove si serve
     box(g, 0.8, 0.012, 0.6, '#7fb3a6', 0, H + 0.006, 0); box(g, 0.66, 0.012, 0.46, '#a9d1c5', 0, H + 0.01, 0);
   } else if (crate) {
@@ -90,6 +98,13 @@ export function stationModel(kind) {
     cyl(g, 0.2, 0.2, 0.08, 9, '#6f9fd8', 0, H + 0.74, -0.24); cyl(g, 0.292, 0.292, 0.07, 9, '#6f9fd8', 0, H + 0.42, -0.24);
     box(g, 0.07, 0.07, 0.2, '#c9a03c', 0, H + 0.34, 0.1); box(g, 0.16, 0.04, 0.04, '#c9a03c', 0, H + 0.4, 0.12);
     const jet = cyl(g, 0.025, 0.03, 0.16, 6, '#ffffff', 0, H + 0.24, 0.18); jet.name = 'jet'; jet.visible = false;
+  } else if (kind === 'R') { // sciroppo di fragola
+    cyl(g, 0.15, 0.17, 0.4, 8, '#ef7f98', -0.16, H + 0.2, -0.12); cyl(g, 0.06, 0.13, 0.14, 8, '#ef7f98', -0.16, H + 0.47, -0.12); cyl(g, 0.07, 0.07, 0.07, 8, '#fff3df', -0.16, H + 0.57, -0.12);
+    box(g, 0.2, 0.16, 0.02, '#fff3df', -0.16, H + 0.22, 0.05); cyl(g, 0.21, 0.15, 0.1, 9, '#fff3df', 0.2, H + 0.05, 0.16);
+    for (const [x, z] of [[0.12, 0.12], [0.28, 0.12], [0.2, 0.25]]) strawberry(g, x, H + 0.15, z, 1.1);
+  } else if (kind === 'H') { // vasetto di miele
+    cyl(g, 0.27, 0.23, 0.16, 9, '#e8a62d', 0, H + 0.08, 0); cyl(g, 0.23, 0.27, 0.2, 9, '#e8a62d', 0, H + 0.26, 0); cyl(g, 0.21, 0.21, 0.05, 9, '#c97f16', 0, H + 0.385, 0);
+    box(g, 0.24, 0.16, 0.03, '#fff3df', 0, H + 0.2, 0.25); const d = cyl(g, 0.025, 0.025, 0.4, 6, '#a06c48', 0.08, H + 0.5, 0); d.rotation.z = -0.4;
   } else if (kind === 'G') {
     for (const [x, z] of [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.24], [0.24, 0.24]]) { const m = itemModel({ type: 'bowl', state: 'empty' }); m.position.set(x, H, z); g.add(m); }
   } else if (kind === 'C') {
@@ -107,6 +122,20 @@ export function stationModel(kind) {
   }
   return g;
 }
+// Figurine per l'albero dei miglioramenti.
+export function iconModel(id) {
+  const g = new THREE.Group(), part = (kind, k, y) => { const m = stationModel(kind); if ('KRH'.includes(kind)) m.remove(...m.children.slice(0, 2)); m.scale.setScalar(k); m.position.y = y; g.add(m); };
+  if (id === 'bidone') part('K', 0.62, -0.5);
+  else if (id === 'fragola-ingrediente') part('R', 0.7, -0.54);
+  else if (id === 'miele-ingrediente') part('H', 0.75, -0.58);
+  else if (id.startsWith('tavolo')) part('A', 0.36, 0);
+  else if (id === 'posti') part('D', 0.42, 0);
+  else if (id === 'straccio') { box(g, 0.44, 0.05, 0.32, '#fff3df', 0, 0.06, 0); box(g, 0.44, 0.052, 0.07, '#e8706a', 0, 0.06, 0.05); box(g, 0.26, 0.06, 0.2, '#fff3df', 0.05, 0.11, -0.04).rotation.y = 0.5; }
+  else if (id === 'scarpette') for (const x of [-0.13, 0.13]) { const b = ball(g, 0.12, '#e8503a', x, 0.08, 0.04); b.scale.set(0.85, 0.7, 1.4); cyl(g, 0.08, 0.09, 0.1, 7, '#e8503a', x, 0.15, -0.05); box(g, 0.1, 0.02, 0.05, '#fff3df', x, 0.17, 0.07); }
+  else { const b = ball(g, 0.26, '#f0b93f', 0, 0.12, 0); b.scale.set(1.1, 0.5, 1); ball(g, 0.04, '#e8706a', 0, 0.25, 0, 0); }
+  return g;
+}
+
 // Dove si appoggia un oggetto su ciascun banco.
 export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0 }[kind] ?? 0);
 
@@ -176,7 +205,7 @@ export function moveHand(cat, i, x, y, z, k = 1) {
 
 // Un gattino in piedi, con braccia e gambe che si muovono.
 export function catModel(look) {
-  const { coat, eyes: iris, socks, shirt, apron, extra } = look;
+  const { coat, eyes: iris, socks, shirt, apron, extra, shoes } = look;
   const { fur, pattern, dark, light, second = dark } = COATS[coat];
   const tip = pattern === 'plain' || pattern === 'tuxedo' ? fur : dark;
   const limb = pattern === 'siamese' ? dark : fur, paws = socks === 'white' || pattern === 'tuxedo' ? '#faf6ee' : limb;
@@ -185,7 +214,7 @@ export function catModel(look) {
   const legs = [-1, 1].map((s) => {
     const l = new THREE.Group(); l.position.set(s * 0.105, 0.36, 0);
     cyl(l, 0.09, 0.075, 0.3, 7, apron ? '#4d4a66' : shirt, 0, -0.14, 0);
-    const foot = ball(l, 0.09, paws, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
+    const foot = ball(l, 0.09, shoes ? '#e8503a' : paws, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
     g.add(l); return l;
   });
   cyl(body, 0.14, 0.2, 0.42, 9, shirt, 0, 0.54, 0);
@@ -249,10 +278,10 @@ export function catModel(look) {
   return cat;
 }
 
-// La sala: parete di fondo con porte, finestre, insegna a pesce, piante e sgabelli.
-export function roomModel(w, seats, seatZ) {
+// La sala: parete di fondo con porte, finestre, insegna a pesce, sgabelli e arredi comprati.
+export function roomModel(w, seats, seatZ, { wall, trim }, decor) {
   const g = new THREE.Group(), z = -0.6, mid = (w - 1) / 2;
-  box(g, w, 1.7, 0.2, '#f4dcc0', mid, 0.85, z); box(g, w, 0.6, 0.06, '#7fb3a6', mid, 0.3, z + 0.12); box(g, w, 0.07, 0.1, '#fff3df', mid, 0.62, z + 0.13);
+  box(g, w, 1.7, 0.2, wall, mid, 0.85, z); box(g, w, 0.6, 0.06, trim, mid, 0.3, z + 0.12); box(g, w, 0.07, 0.1, '#fff3df', mid, 0.62, z + 0.13);
   for (const x of [0, w - 1]) { // entrata e uscita
     box(g, 0.98, 1.5, 0.08, '#8a5a3c', x, 0.75, z + 0.12); box(g, 0.78, 1.36, 0.08, '#b97a4e', x, 0.7, z + 0.14);
     box(g, 0.5, 0.46, 0.04, '#bfe6f2', x, 1.02, z + 0.18); ball(g, 0.045, '#f0b93f', x + 0.28, 0.66, z + 0.2, 0);
@@ -262,7 +291,27 @@ export function roomModel(w, seats, seatZ) {
   box(sign, 1.7, 0.66, 0.08, '#3f7f78', 0, 0, 0);
   const f = sardine(sign, '#f0b93f', '#ffe3a0', 0); f.scale.setScalar(2.4); f.position.set(0.05, 0, 0.1);
   sign.position.set(mid, 1.2, z + 0.16); g.add(sign);
-  for (const x of [1.05, w - 2.05]) { cyl(g, 0.17, 0.12, 0.26, 8, '#c9742c', x, 0.13, -0.36); for (const [dx, y, r] of [[0, 0.46, 0.2], [0.11, 0.36, 0.14], [-0.11, 0.38, 0.14]]) ball(g, r, '#5f9e58', x + dx, y, -0.36); }
+  if (decor.includes('piante')) for (const x of [1.05, w - 2.05]) { cyl(g, 0.17, 0.12, 0.26, 8, '#c9742c', x, 0.13, -0.36); for (const [dx, y, r] of [[0, 0.46, 0.2], [0.11, 0.36, 0.14], [-0.11, 0.38, 0.14]]) ball(g, r, '#5f9e58', x + dx, y, -0.36); }
+  if (decor.includes('quadri')) for (const [x, c] of [[3.5, '#e8706a'], [w - 4.5, '#6f9fd8']]) { // ritratti di gatti
+    box(g, 0.5, 0.56, 0.05, '#a06c48', x, 1.15, z + 0.12); box(g, 0.4, 0.46, 0.05, c, x, 1.15, z + 0.13);
+    ball(g, 0.12, '#fff3df', x, 1.1, z + 0.14).scale.z = 0.3; for (const s of [-1, 1]) cone(g, 0.05, 0.1, 4, '#fff3df', x + s * 0.07, 1.22, z + 0.16);
+  }
+  if (decor.includes('tappeto')) { // tondo, con la zampina
+    cyl(g, 1.25, 1.25, 0.02, 16, '#e8706a', mid, 0.01, 2.6); cyl(g, 1.05, 1.05, 0.02, 16, '#fbe3cf', mid, 0.016, 2.6);
+    cyl(g, 0.34, 0.34, 0.02, 9, '#e8706a', mid, 0.022, 2.8); for (const [x, y] of [[-0.42, 2.45], [-0.15, 2.2], [0.15, 2.2], [0.42, 2.45]]) cyl(g, 0.14, 0.14, 0.02, 8, '#e8706a', mid + x, 0.022, y);
+  }
+  if (decor.includes('lucine')) for (let i = 0; i <= 26; i++) {
+    const x = i / 26 * (w - 1), y = 1.66 - Math.abs(Math.sin(i / 26 * Math.PI * 4)) * 0.2, c = ['#ffd65c', '#ff9b8a', '#9fe0c4'][i % 3];
+    add(g, geo('lamp', () => new THREE.IcosahedronGeometry(0.055, 0)), c, x, y, z + 0.2, { emissive: c, emissiveIntensity: 0.8 }).castShadow = false;
+  }
+  if (decor.includes('acquario')) {
+    box(g, 0.94, 0.42, 0.5, '#8a5a3c', 4, 0.21, -0.12); box(g, 0.86, 0.46, 0.42, '#7cc8e6', 4, 0.65, -0.12, { transparent: true, opacity: 0.55 }); box(g, 0.9, 0.05, 0.46, '#33283d', 4, 0.9, -0.12); box(g, 0.84, 0.06, 0.4, '#f0d3a2', 4, 0.46, -0.12);
+    for (const [x, y, c] of [[-0.18, 0.62, '#f08a3c'], [0.16, 0.74, '#f0d03c']]) { const f = sardine(g, c, '#fff3df', y); f.scale.setScalar(0.7); f.position.x = 4 + x; f.position.z = 0.02; f.name = 'fish'; }
+  }
+  if (decor.includes('tiragraffi')) {
+    box(g, 0.8, 0.08, 0.6, '#d8b48c', 6, 0.04, -0.12); cyl(g, 0.09, 0.09, 0.7, 8, '#cfa878', 5.8, 0.42, -0.12); cyl(g, 0.09, 0.09, 1.15, 8, '#cfa878', 6.2, 0.62, -0.12);
+    box(g, 0.5, 0.07, 0.46, '#7fb3a6', 5.8, 0.78, -0.12); box(g, 0.5, 0.07, 0.46, '#7fb3a6', 6.2, 1.2, -0.12); ball(g, 0.07, '#e8706a', 6, 0.55, 0.1, 0);
+  }
   for (const s of seats) { cyl(g, 0.2, 0.2, 0.06, 9, '#e8706a', s, 0.33, seatZ - 0.95); cyl(g, 0.05, 0.14, 0.3, 7, '#8a5a3c', s, 0.15, seatZ - 0.95); }
   return g;
 }
