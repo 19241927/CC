@@ -36,15 +36,13 @@ function slices(g, y) {
 export function itemModel(item) {
   const g = new THREE.Group();
   const { type, state } = item;
-  if (type === 'mug') {
-    // Boccale da birra, ma con il latte e la schiuma.
-    const glass = { transparent: true, opacity: 0.45, roughness: 0.2 };
-    if (state !== 'empty') cyl(g, 0.125, 0.115, 0.27, 8, '#fffdf6', 0, 0.165, 0);
-    cyl(g, 0.155, 0.14, 0.34, 8, '#bfe3f2', 0, 0.17, 0, glass).castShadow = state === 'empty';
-    cyl(g, 0.15, 0.15, 0.04, 8, '#8cc4dc', 0, 0.02, 0);
-    box(g, 0.05, 0.05, 0.12, '#8cc4dc', 0, 0.27, 0.19); box(g, 0.05, 0.05, 0.12, '#8cc4dc', 0, 0.1, 0.19); box(g, 0.05, 0.2, 0.05, '#8cc4dc', 0, 0.185, 0.245);
-    if (state !== 'empty') for (const [x, z, r] of [[0, 0, 0.11], [0.08, 0.05, 0.075], [-0.08, 0.04, 0.08], [0.02, -0.08, 0.08]]) ball(g, r, '#ffffff', x, 0.35, z);
-    if (state === 'spilled') { cyl(g, 0.34, 0.36, 0.02, 9, '#fffdf6', 0, 0.012, 0); ball(g, 0.07, '#ffffff', 0.15, 0.2, 0.05); ball(g, 0.06, '#ffffff', -0.14, 0.12, 0.08); }
+  if (type === 'bowl') {
+    // Ciotolina da gatto: larga, bassa, con il pesciolino davanti.
+    cyl(g, 0.27, 0.19, 0.15, 10, '#6f9fd8', 0, 0.085, 0); cyl(g, 0.21, 0.23, 0.03, 10, '#5784bd', 0, 0.015, 0);
+    cyl(g, 0.28, 0.28, 0.025, 10, '#b5d2f2', 0, 0.165, 0);
+    cyl(g, 0.235, 0.235, 0.012, 10, state === 'empty' ? '#4a76ae' : '#fffef8', 0, 0.176, 0);
+    const f = sardine(g, '#fff3df', '#fff3df', 0.09); f.scale.setScalar(0.42); f.position.z = 0.235;
+    if (state === 'spilled') { cyl(g, 0.42, 0.44, 0.02, 9, '#fffef8', 0, 0.012, 0); for (const [x, z] of [[0.2, 0.14], [-0.22, 0.1], [0.02, 0.27]]) ball(g, 0.07, '#fffef8', x, 0.12, z); }
   } else if (type === 'plate') {
     cyl(g, 0.32, 0.22, 0.05, 12, '#ffffff', 0, 0.025, 0);
     cyl(g, 0.23, 0.23, 0.01, 12, '#9fd0dd', 0, 0.052, 0);
@@ -73,8 +71,8 @@ export function stationModel(kind) {
   box(g, 1, H - 0.1, 1, crate ? crate[1] : kind === 'S' ? '#59616e' : '#8a5a3c', 0, (H - 0.1) / 2, 0);
   box(g, 1, 0.1, 1, kind === 'S' ? '#3a404a' : '#f0d3a2', 0, H - 0.05, 0);
   if (bar) for (const x of [-0.3, 0, 0.3]) box(g, 0.22, 0.46, 0.03, '#a06c48', x, 0.36, 0.5);
-  if (kind === 'D') { // sottobicchiere: qui si serve
-    cyl(g, 0.34, 0.34, 0.02, 10, '#e8706a', 0, H + 0.01, 0); cyl(g, 0.26, 0.26, 0.02, 10, '#fff1dc', 0, H + 0.015, 0);
+  if (kind === 'D') { // tovaglietta: segna dove si serve
+    box(g, 0.8, 0.012, 0.6, '#7fb3a6', 0, H + 0.006, 0); box(g, 0.66, 0.012, 0.46, '#a9d1c5', 0, H + 0.01, 0);
   } else if (crate) {
     for (const s of [-1, 1]) { box(g, 0.86, 0.14, 0.08, '#a87440', 0, H + 0.07, s * 0.39); box(g, 0.08, 0.14, 0.7, '#a87440', s * 0.39, H + 0.07, 0); }
     if (kind === 'F') box(g, 0.7, 0.06, 0.7, '#dff3fb', 0, H + 0.03, 0); // ghiaccio
@@ -82,14 +80,13 @@ export function stationModel(kind) {
       const i = itemModel({ type: crate[0], state: 'raw' }); i.position.set(x, H + 0.05, z); i.rotation.y = a; g.add(i);
     }
   } else if (kind === 'K') {
-    // La spina: la leva sta dietro, il boccale davanti.
-    box(g, 0.6, 0.03, 0.6, '#5d6672', 0, H + 0.015, 0);
-    cyl(g, 0.1, 0.13, 0.66, 8, '#f4f7f9', 0, H + 0.33, -0.34); ball(g, 0.14, '#f4f7f9', 0, H + 0.68, -0.34);
-    box(g, 0.07, 0.07, 0.34, '#c9a03c', 0, H + 0.56, -0.17); box(g, 0.06, 0.12, 0.06, '#c9a03c', 0, H + 0.5, -0.02);
-    box(g, 0.07, 0.24, 0.07, '#e8706a', 0, H + 0.76, -0.16);
-    const jet = cyl(g, 0.025, 0.03, 0.3, 6, '#ffffff', 0, H + 0.36, -0.02); jet.name = 'jet'; jet.visible = false;
+    // Bidone del latte con il rubinetto; la ciotolina va davanti.
+    cyl(g, 0.27, 0.29, 0.5, 9, '#dfe6ea', 0, H + 0.33, -0.24); cyl(g, 0.17, 0.27, 0.12, 9, '#cfd8dd', 0, H + 0.64, -0.24);
+    cyl(g, 0.2, 0.2, 0.08, 9, '#6f9fd8', 0, H + 0.74, -0.24); cyl(g, 0.292, 0.292, 0.07, 9, '#6f9fd8', 0, H + 0.42, -0.24);
+    box(g, 0.07, 0.07, 0.2, '#c9a03c', 0, H + 0.34, 0.1); box(g, 0.16, 0.04, 0.04, '#c9a03c', 0, H + 0.4, 0.12);
+    const jet = cyl(g, 0.025, 0.03, 0.16, 6, '#ffffff', 0, H + 0.24, 0.18); jet.name = 'jet'; jet.visible = false;
   } else if (kind === 'G') {
-    for (const [x, z] of [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.24], [0.24, 0.24]]) { const m = itemModel({ type: 'mug', state: 'empty' }); m.position.set(x, H, z); g.add(m); }
+    for (const [x, z] of [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.24], [0.24, 0.24]]) { const m = itemModel({ type: 'bowl', state: 'empty' }); m.position.set(x, H, z); g.add(m); }
   } else if (kind === 'C') {
     box(g, 0.76, 0.05, 0.56, '#c98b4e', 0, H + 0.025, 0);
     const k = new THREE.Group(); k.name = 'knife';
@@ -106,7 +103,7 @@ export function stationModel(kind) {
   return g;
 }
 // Dove si appoggia un oggetto su ciascun banco.
-export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0.03, D: 0.025 }[kind] ?? 0);
+export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0 }[kind] ?? 0);
 
 // pelo, muso, punte/macchie, maglietta, accessorio
 const LOOKS = [
@@ -162,7 +159,7 @@ export function catModel(look) {
 export function roomModel(w, seats, seatZ) {
   const g = new THREE.Group(), z = -0.6, mid = (w - 1) / 2;
   box(g, w, 1.7, 0.2, '#f4dcc0', mid, 0.85, z); box(g, w, 0.6, 0.06, '#7fb3a6', mid, 0.3, z + 0.12); box(g, w, 0.07, 0.1, '#fff3df', mid, 0.62, z + 0.13);
-  for (const x of [0.2, w - 1.2]) { // entrata e uscita
+  for (const x of [0, w - 1]) { // entrata e uscita
     box(g, 0.98, 1.5, 0.08, '#8a5a3c', x, 0.75, z + 0.12); box(g, 0.78, 1.36, 0.08, '#b97a4e', x, 0.7, z + 0.14);
     box(g, 0.5, 0.46, 0.04, '#bfe6f2', x, 1.02, z + 0.18); ball(g, 0.045, '#f0b93f', x + 0.28, 0.66, z + 0.2, 0);
   }
@@ -171,6 +168,13 @@ export function roomModel(w, seats, seatZ) {
   box(sign, 1.7, 0.66, 0.08, '#3f7f78', 0, 0, 0);
   const f = sardine(sign, '#f0b93f', '#ffe3a0', 0); f.scale.setScalar(2.4); f.position.set(0.05, 0, 0.1);
   sign.position.set(mid, 1.2, z + 0.16); g.add(sign);
+  // Tavolini e piante in fondo alla sala.
+  for (const x of [2.6, w - 3.6]) {
+    cyl(g, 0.42, 0.42, 0.07, 10, '#f0d3a2', x, 0.52, 0.05); cyl(g, 0.06, 0.2, 0.5, 7, '#8a5a3c', x, 0.25, 0.05);
+    cyl(g, 0.07, 0.05, 0.12, 7, '#6f9fd8', x, 0.61, 0.05); ball(g, 0.08, '#f0b93f', x, 0.74, 0.05, 0);
+    for (const s of [-0.7, 0.7]) cyl(g, 0.19, 0.16, 0.28, 8, '#e8706a', x + s, 0.14, 0.05);
+  }
+  for (const x of [1.05, w - 2.05]) { cyl(g, 0.17, 0.12, 0.26, 8, '#c9742c', x, 0.13, -0.2); for (const [dx, y, r] of [[0, 0.46, 0.2], [0.11, 0.36, 0.14], [-0.11, 0.38, 0.14]]) ball(g, r, '#5f9e58', x + dx, y, -0.2); }
   for (const s of seats) { cyl(g, 0.2, 0.2, 0.06, 9, '#e8706a', s, 0.33, seatZ - 0.95); cyl(g, 0.05, 0.14, 0.3, 7, '#8a5a3c', s, 0.15, seatZ - 0.95); }
   return g;
 }

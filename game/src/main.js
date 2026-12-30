@@ -17,7 +17,7 @@ function lights(s) {
   sun.position.set(-5, 11, 5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8 });
+  Object.assign(sun.shadow.camera, { left: -9.5, right: 9.5, top: 9, bottom: -9 });
   sun.shadow.normalBias = 0.03;
   s.add(sun);
 }
@@ -33,8 +33,8 @@ function makeIcons() {
   const shot = (key, item) => {
     const m = itemModel(item); s.add(m); renderer.render(s, cam); icons[key] = renderer.domElement.toDataURL(); s.remove(m);
   };
-  shot('latte', { type: 'mug', state: 'full' });
-  shot('mug', { type: 'mug', state: 'empty' });
+  shot('latte', { type: 'bowl', state: 'full' });
+  shot('bowl', { type: 'bowl', state: 'empty' });
   for (const [type, state] of [['sardine', 'raw'], ['sardine', 'cooked'], ['sardine', 'chopped'], ['bread', 'raw']]) shot(`${type}-${state}`, { type, state });
   for (const [k, r] of Object.entries(RECIPES)) if (r.needs) shot(k, { type: 'plate', contents: r.needs });
   renderer.setPixelRatio(pr);
@@ -89,7 +89,7 @@ function load(i) {
   puffs = [];
   $('orders').innerHTML = '';
   $('recipes').innerHTML = level.recipes.map((k) => {
-    const from = RECIPES[k].needs ?? ['mug'];
+    const from = RECIPES[k].needs ?? ['bowl'];
     return `<div class="recipe"><img src="${icons[k]}" alt="${RECIPES[k].name}"><i>=</i>${from.map((n) => `<img class="s" src="${icons[n]}" alt="">`).join('')}</div>`;
   }).join('');
   resize();
@@ -106,7 +106,7 @@ function resize() {
   const hw = game.w / 2, hh = game.h / 2, v = new THREE.Vector3();
   const topLimit = 1 - 2 * Math.min(0.2, 58 / h);
   for (let d = 8; d < 45; d += 0.25) {
-    camera.position.set(0, d * 0.83, d * 0.56);
+    camera.position.set(0, d * 0.85, d * 0.53);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
     let top = -9, bottom = 9, side = 0;
@@ -274,6 +274,7 @@ const reactions = {
   enter: () => { tone(1320, 0.12, 'sine', 0.07); tone(1056, 0.18, 'sine', 0.07, 1056, 0.12); }, // campanella
   order: () => meow(1 + Math.random() * 0.5),
   expired: () => { meow(0.6); toast('Un gattino si è stancato di aspettare: -10'); },
+  nobody: () => { tone(150, 0.1); toast('Qui non c\'è nessun gattino da servire'); },
   wrong: () => { tone(150, 0.2); toast('Il gattino non ha chiesto questo'); },
   served: (e) => { [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); toast(`Purrr! +${e.points}`, 1000); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
   over: () => { [660, 520, 390].forEach((f, i) => tone(f, 0.25, 'triangle', 0.13, f, i * 0.2)); finish(); },

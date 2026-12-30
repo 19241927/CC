@@ -46,7 +46,7 @@ LEVELS.forEach((level, n) => level.recipes.forEach((recipe) => {
   test(`bar ${n + 1}: ${recipe} si prepara e si serve`, () => {
     assert.ok(level.map.every((r) => r.length === level.map[0].length));
     const g = open(level, recipe);
-    wait(g, 6);
+    wait(g, 8);
     const c = g.customers[0];
     assert.equal(c.state, 'waiting');
     MAKE[recipe](g);
@@ -54,7 +54,7 @@ LEVELS.forEach((level, n) => level.recipes.forEach((recipe) => {
     assert.equal(g.chef.held, null);
     assert.equal(g.delivered, 1);
     assert.equal(c.state, 'leaving');
-    wait(g, 7);
+    wait(g, 10);
     assert.ok(!g.customers.includes(c));
   });
 }));
@@ -78,7 +78,7 @@ test('il latte trabocca e la sardina brucia', () => {
 
 test('il cliente rifiuta il piatto sbagliato, poi si stanca e se ne va', () => {
   const g = open(LEVELS[0], 'latte');
-  wait(g, 6);
+  wait(g, 8);
   const c = g.customers[0];
   take(g, 'P'); take(g, 'D', (t) => t === c.seat);
   assert.ok(g.chef.held);
@@ -87,18 +87,29 @@ test('il cliente rifiuta il piatto sbagliato, poi si stanca e se ne va', () => {
   assert.equal(c.happy, false);
 });
 
-test('un ordine doppio si serve un pezzo alla volta, anche lasciandolo sul bancone', () => {
+test('un ordine doppio si serve un pezzo alla volta', () => {
   const g = new Game({ ...LEVELS[0], recipes: ['latte'], double: 1 }, () => 0);
   g.customerId = 1;
   g.addCustomer(g.tiles.find((t) => t.kind === 'D'));
   const c = g.customers[0];
-  assert.equal(c.wants.length, 2);
-  MAKE.latte(g); take(g, 'D', (t) => t === c.seat);
-  wait(g, 4);
-  assert.equal(c.wants.length, 1);
-  assert.equal(c.seat.item, null);
-  MAKE.latte(g); take(g, 'D', (t) => t === c.seat);
+  wait(g, 5);
+  for (const left of [1, 0]) {
+    MAKE.latte(g); take(g, 'D', (t) => t === c.seat);
+    assert.equal(c.wants.length, left);
+  }
   assert.equal(g.delivered, 1);
+});
+
+test('il latte non va nei piatti e non si appoggia dove si serve', () => {
+  const g = open(LEVELS[0], 'latte');
+  take(g, 'P'); const s = face(g, '#'); g.grab();
+  MAKE.latte(g);
+  const milk = g.chef.held;
+  for (const [kind, ok] of [['#', (t) => t === s], ['P'], ['F'], ['D', (t) => !g.waitingAt(t)]]) {
+    take(g, kind, ok);
+    assert.equal(g.chef.held, milk);
+  }
+  assert.deepEqual(s.item.contents, []);
 });
 
 test('il barista resta dietro al bancone e il turno finisce', () => {

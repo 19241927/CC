@@ -4,7 +4,7 @@ import { RECIPES } from './levels.js';
 export const CHOP_TIME = 1.5;
 const SPEED = 3.7, DASH_SPEED = 9, DASH_TIME = 0.16, DASH_WAIT = 0.6, RADIUS = 0.32;
 const WALK = 2.6; // velocità dei clienti
-const SOURCES = { F: ['sardine', 'raw'], B: ['bread', 'raw'], G: ['mug', 'empty'] };
+const SOURCES = { F: ['sardine', 'raw'], B: ['bread', 'raw'], G: ['bowl', 'empty'] };
 // Banchi che lavorano da soli: stato -> [stato dopo, secondi]. Il secondo passaggio è il guaio.
 const TIMED = {
   K: { empty: ['full', 2.5], full: ['spilled', 5] },
@@ -17,7 +17,7 @@ const canChop = (i) => i?.type === 'sardine' && i.state === 'raw';
 
 // Quale ricetta è questo oggetto, se è pronto da servire.
 export function dishOf(item) {
-  if (item?.type === 'mug') return item.state === 'full' ? 'latte' : null;
+  if (item?.type === 'bowl') return item.state === 'full' ? 'latte' : null;
   if (!isPlate(item)) return null;
   const got = [...item.contents].sort().join();
   return Object.keys(RECIPES).find((k) => RECIPES[k].needs && [...RECIPES[k].needs].sort().join() === got) ?? null;
@@ -120,7 +120,7 @@ export class Game {
     }
   }
 
-  // I clienti entrano da sinistra, aspettano al bancone ed escono a destra.
+  // I clienti entrano dalla porta a sinistra, aspettano al bancone ed escono da quella a destra.
   updateCustomers(dt) {
     this.nextCustomer -= dt;
     const free = this.tiles.filter((t) => t.kind === 'D' && !this.customers.some((c) => c.seat === t && c.state !== 'leaving'));
@@ -131,7 +131,6 @@ export class Game {
     }
     for (const c of this.customers) {
       if (c.state === 'waiting') {
-        this.trySeat(c);
         c.left -= dt;
         if (c.left <= 0 && c.state === 'waiting') {
           this.score = Math.max(0, this.score - 10);
@@ -141,16 +140,13 @@ export class Game {
         }
         continue;
       }
-      const back = c.seat.z - 2, stand = c.seat.z - 0.95;
-      const goal = c.state === 'leaving' ? (c.z > back + 0.01 && c.x < c.seat.x + 0.01 ? [c.x, back] : [this.w, back])
-        : c.x < c.seat.x ? [c.seat.x, back] : [c.seat.x, stand];
-      const ox = goal[0] - c.x, oz = goal[1] - c.z, d = Math.hypot(ox, oz), step = WALK * dt;
+      const [gx, gz] = c.path[0], ox = gx - c.x, oz = gz - c.z, d = Math.hypot(ox, oz), step = WALK * dt;
       if (d > 0.001) { c.dx = ox / d; c.dz = oz / d; }
-      if (d > step) { c.x += c.dx * step; c.z += c.dz * step; } else {
-        [c.x, c.z] = goal;
-        if (goal[1] === stand) { c.state = 'waiting'; c.dx = 0; c.dz = 1; this.emit('order', { customer: c }); }
-        else if (goal[0] === this.w) c.state = 'gone';
-      }
+      if (d > step) { c.x += c.dx * step; c.z += c.dz * step; continue; }
+      [c.x, c.z] = c.path.shift();
+      if (c.path.length) continue;
+      if (c.state === 'leaving') c.state = 'gone';
+      else { c.state = 'waiting'; c.dx = 0; c.dz = 1; this.emit('order', { customer: c }); }
     }
     this.customers = this.customers.filter((c) => c.state !== 'gone');
   }
@@ -161,16 +157,18 @@ export class Game {
     if (this.customerId && this.random() < this.level.double) wants.push(pick());
     this.customers.push({
       id: ++this.customerId, seat, wants, got: null, happy: true, state: 'entering',
-      x: -1, z: seat.z - 2, dx: 1, dz: 0, left: this.level.patience, total: this.level.patience,
+      x: 0, z: -0.3, dx: 0, dz: 1,
+      path: [[0, seat.z - 2], [seat.x, seat.z - 2], [seat.x, seat.z - 0.95]], left: this.level.patience, total: this.level.patience,
     });
     this.emit('enter');
   }
 
-  leave(c, happy) { c.state = 'leaving'; c.happy = happy; }
+  leave(c, happy) {
+    c.state = 'leaving'; c.happy = happy;
+    const back = c.seat.z - 2, door = this.w - 1;
+    c.path = [[c.seat.x, back], [door, back], [door, -0.3]];
+  }
   waitingAt(tile) { return this.customers.find((c) => c.seat === tile && c.state === 'waiting'); }
-
-  // Se sul posto c'è già quello che vuole, il cliente se lo prende.
-  trySeat(c) { if (c.seat.item && this.serve(c, c.seat.item)) c.seat.item = null; }
 
   serve(c, item) {
     const dish = dishOf(item), i = dish ? c.wants.indexOf(dish) : -1;
@@ -190,9 +188,11 @@ export class Game {
     if (this.over || !t) return;
     c.chopping = false;
     const customer = t.kind === 'D' && this.waitingAt(t);
-    if (customer && c.held) {
-      if (this.serve(customer, c.held)) c.held = null;
-      else this.emit('wrong');
+    if (t.kind === 'D') { // qui si serve soltanto: niente si appoggia
+      if (!c.held) return;
+      if (!customer) return this.emit('nobody');
+      if (!this.serve(customer, c.held)) return this.emit('wrong');
+      c.held = null;
       return;
     }
     if (t.kind === 'X') {
@@ -232,14 +232,14 @@ export class Game {
 
   accepts(t, item) {
     if (t.kind === 'S') return item.type === 'sardine' && item.state === 'raw';
-    if (t.kind === 'K') return item.type === 'mug' && item.state === 'empty';
+    if (t.kind === 'K') return item.type === 'bowl' && item.state === 'empty';
     if (t.kind === 'C') return item.type === 'sardine';
-    return t.kind === '#' || t.kind === 'D';
+    return t.kind === '#';
   }
 
   // Nel piatto entra solo ciò che può ancora diventare una ricetta.
   addTo(plate, item) {
-    if (isPlate(item) || item.type === 'mug') return false;
+    if (isPlate(item) || item.type === 'bowl') return false;
     const key = `${item.type}-${item.state}`, next = [...plate.contents, key];
     if (plate.contents.includes(key) || !Object.values(RECIPES).some((r) => r.needs && next.every((n) => r.needs.includes(n)))) return false;
     plate.contents = next;

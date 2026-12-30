@@ -1,6 +1,6 @@
 # Miao Bar
 
-Gioco low poly per Android: un bar di gattini dove si servono latte alla spina e sardine, prima che i clienti si stanchino.
+Gioco low poly per Android: un bar di gattini dove si servono ciotoline di latte e sardine, prima che i clienti si stanchino.
 
 **[Scarica l'ultimo APK](https://github.com/19241927/cc/releases/latest/download/cucina-matta.apk)**
 
