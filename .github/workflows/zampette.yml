@@ -1,0 +1,31 @@
+name: Zampette (APK di prova)
+# Provvisorio, finché Zampette non ha il suo repository. Non pubblica release.
+on:
+  push:
+    branches: [claude/upbeat-mayer-q59u83]
+    paths: [zampette/**, .github/workflows/zampette.yml]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: 8.11.1 }
+      - working-directory: zampette/game
+        run: npm ci && npm test && npm run build
+      - working-directory: zampette/android
+        run: GITHUB_RUN_NUMBER=1 gradle --no-daemon assembleRelease
+      - run: |
+          APK=zampette/android/app/build/outputs/apk/release/app-release.apk
+          T="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$T/apksigner" verify --print-certs "$APK"; "$T/aapt" dump badging "$APK" | head -4
+          cp "$APK" zampette.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: zampette, path: zampette.apk }
