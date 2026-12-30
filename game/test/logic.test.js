@@ -1,9 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../src/logic.js';
-import { LEVELS, RECIPES } from '../src/levels.js';
-
-const NEED = { lettuce: 'LC', tomato: 'TC', meat: 'MCS', bun: 'B' };
+import { LEVELS } from '../src/levels.js';
 
 function reachable(g) {
   const seen = new Set(), todo = [[g.chef.x, g.chef.z]];
@@ -15,8 +13,7 @@ function reachable(g) {
   }
   return seen;
 }
-
-// Mette lo chef davanti a un banco del tipo richiesto.
+// Mette il barista davanti a un banco del tipo richiesto.
 function face(g, kind, ok = () => true) {
   const free = reachable(g);
   for (const t of g.tiles) {
@@ -31,54 +28,80 @@ function face(g, kind, ok = () => true) {
   assert.fail(`nessun banco ${kind} raggiungibile`);
 }
 const wait = (g, s) => { for (let i = 0; i < s * 60; i++) g.update(1 / 60); };
+const take = (g, kind, ok) => { face(g, kind, ok); g.grab(); };
+const open = (level, recipe) => new Game({ ...level, recipes: [recipe], double: 0 }, () => 0);
 
-function chop(g, crate) {
-  face(g, crate); g.grab();
-  face(g, 'C', (t) => !t.item); g.grab(); g.action();
-  wait(g, 2);
-  g.grab();
-  assert.equal(g.chef.held.state, 'chopped');
-}
+const MAKE = {
+  latte(g) { take(g, 'G'); take(g, 'K'); wait(g, 2.7); g.grab(); },
+  sardine(g) { take(g, 'P'); take(g, 'F'); },
+  griglia(g) { take(g, 'F'); const s = face(g, 'S'); g.grab(); wait(g, 6.2); take(g, 'P'); take(g, 'S', (t) => t === s); },
+  crostino(g) {
+    take(g, 'F'); const c = face(g, 'C'); g.grab(); g.action(); wait(g, 1.7);
+    take(g, 'P'); take(g, 'C', (t) => t === c);
+    const spot = face(g, '#'); g.grab(); take(g, 'B'); take(g, '#', (t) => t === spot); g.grab();
+  },
+};
 
 LEVELS.forEach((level, n) => level.recipes.forEach((recipe) => {
-  test(`cucina ${n + 1}: ${recipe} si prepara e si consegna`, () => {
+  test(`bar ${n + 1}: ${recipe} si prepara e si serve`, () => {
     assert.ok(level.map.every((r) => r.length === level.map[0].length));
-    const g = new Game({ ...level, recipes: [recipe] }, () => 0);
-    wait(g, 0.1);
-    face(g, 'P'); g.grab();
-    const spot = face(g, '#', (t) => !t.item); g.grab();
-    for (const ing of RECIPES[recipe].needs) {
-      if (ing === 'bun') { face(g, 'B'); g.grab(); } else chop(g, NEED[ing][0]);
-      if (ing === 'meat') { const s = face(g, 'S'); g.grab(); wait(g, 7.2); assert.equal(s.item.state, 'cooked'); g.grab(); }
-      face(g, '#', (t) => t === spot); g.grab();
-      assert.equal(g.chef.held, null);
-    }
-    g.grab();
-    face(g, 'D'); g.grab();
+    const g = open(level, recipe);
+    wait(g, 6);
+    const c = g.customers[0];
+    assert.equal(c.state, 'waiting');
+    MAKE[recipe](g);
+    take(g, 'D', (t) => t === c.seat);
+    assert.equal(g.chef.held, null);
     assert.equal(g.delivered, 1);
-    assert.ok(g.score > RECIPES[recipe].points);
+    assert.equal(c.state, 'leaving');
+    wait(g, 7);
+    assert.ok(!g.customers.includes(c));
   });
 }));
 
-test('la carne dimenticata brucia e non va nel piatto', () => {
-  const g = new Game(LEVELS[1]);
-  chop(g, 'M');
-  const s = face(g, 'S'); g.grab(); wait(g, 16);
+test('tutti i posti al bancone sono raggiungibili', () => {
+  for (const level of LEVELS) {
+    const g = new Game(level);
+    for (const s of g.tiles.filter((t) => t.kind === 'D')) face(g, 'D', (t) => t === s);
+  }
+});
+
+test('il latte trabocca e la sardina brucia', () => {
+  const g = open(LEVELS[1], 'latte');
+  take(g, 'G'); const k = face(g, 'K'); g.grab(); take(g, 'F'); const s = face(g, 'S'); g.grab();
+  wait(g, 14);
+  assert.equal(k.item.state, 'spilled');
   assert.equal(s.item.state, 'burnt');
-  g.chef.held = { type: 'plate', contents: [] };
-  g.grab();
+  take(g, 'P'); take(g, 'S', (t) => t === s);
   assert.deepEqual(g.chef.held.contents, []);
 });
 
-test('piatto sbagliato rifiutato senza perderlo', () => {
-  const g = new Game(LEVELS[0]);
-  wait(g, 0.1);
-  face(g, 'P'); g.grab(); face(g, 'D'); g.grab();
+test('il cliente rifiuta il piatto sbagliato, poi si stanca e se ne va', () => {
+  const g = open(LEVELS[0], 'latte');
+  wait(g, 6);
+  const c = g.customers[0];
+  take(g, 'P'); take(g, 'D', (t) => t === c.seat);
   assert.ok(g.chef.held);
-  assert.equal(g.score, 0);
+  wait(g, 41);
+  assert.equal(g.failed, 1);
+  assert.equal(c.happy, false);
 });
 
-test('lo chef non attraversa mai i banconi e il turno finisce', () => {
+test('un ordine doppio si serve un pezzo alla volta, anche lasciandolo sul bancone', () => {
+  const g = new Game({ ...LEVELS[0], recipes: ['latte'], double: 1 }, () => 0);
+  g.customerId = 1;
+  g.addCustomer(g.tiles.find((t) => t.kind === 'D'));
+  const c = g.customers[0];
+  assert.equal(c.wants.length, 2);
+  MAKE.latte(g); take(g, 'D', (t) => t === c.seat);
+  wait(g, 4);
+  assert.equal(c.wants.length, 1);
+  assert.equal(c.seat.item, null);
+  MAKE.latte(g); take(g, 'D', (t) => t === c.seat);
+  assert.equal(g.delivered, 1);
+});
+
+test('il barista resta dietro al bancone e il turno finisce', () => {
   for (const level of LEVELS) {
     const g = new Game(level);
     let a = 0;
@@ -86,7 +109,9 @@ test('lo chef non attraversa mai i banconi e il turno finisce', () => {
       if (i % 20 === 0) { a = Math.random() * 7; g.action(); }
       g.update(1 / 30, Math.cos(a), Math.sin(a));
       assert.ok(!g.solid(Math.round(g.chef.x), Math.round(g.chef.z)));
+      const seats = g.customers.filter((c) => c.state !== 'leaving').map((c) => c.seat);
+      assert.equal(new Set(seats).size, seats.length);
     }
-    assert.equal(g.time, 0);
+    assert.ok(g.failed > 0);
   }
 });

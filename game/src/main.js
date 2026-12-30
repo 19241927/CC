@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Game } from './logic.js';
 import { LEVELS, RECIPES } from './levels.js';
-import { itemModel, stationModel, chefModel, restHeight, mat, box } from './models.js';
+import { itemModel, stationModel, catModel, roomModel, restHeight, mat, box, BARISTA, LOOK_COUNT } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, preserveDrawingBuffer: false });
@@ -9,7 +9,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 
-let scene, game, levelIndex = 0, chef, held, views, ring, puffs = [], mode = 'menu', clock = 0;
+let scene, game, levelIndex = 0, chef, held, views, ring, puffs = [], cats = new Map(), mode = 'menu', clock = 0;
 
 function lights(s) {
   s.add(new THREE.HemisphereLight('#ffffff', '#a99a90', 1.5));
@@ -27,15 +27,16 @@ const icons = {};
 function makeIcons() {
   const s = new THREE.Scene(); lights(s);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 10);
-  cam.position.set(0, 0.95, 1.05); cam.lookAt(0, 0.12, 0);
+  cam.position.set(0.25, 0.95, 1.15); cam.lookAt(0, 0.14, 0);
   const pr = renderer.getPixelRatio();
   renderer.setPixelRatio(1); renderer.setSize(128, 128, false); renderer.setClearColor(0, 0);
   const shot = (key, item) => {
     const m = itemModel(item); s.add(m); renderer.render(s, cam); icons[key] = renderer.domElement.toDataURL(); s.remove(m);
   };
-  for (const t of ['lettuce', 'tomato', 'bun']) shot(t, { type: t, state: 'raw' });
-  shot('meat', { type: 'meat', state: 'cooked' });
-  for (const [k, r] of Object.entries(RECIPES)) shot(k, { type: 'plate', contents: r.needs });
+  shot('latte', { type: 'mug', state: 'full' });
+  shot('mug', { type: 'mug', state: 'empty' });
+  for (const [type, state] of [['sardine', 'raw'], ['sardine', 'cooked'], ['sardine', 'chopped'], ['bread', 'raw']]) shot(`${type}-${state}`, { type, state });
+  for (const [k, r] of Object.entries(RECIPES)) if (r.needs) shot(k, { type: 'plate', contents: r.needs });
   renderer.setPixelRatio(pr);
 }
 
@@ -67,23 +68,30 @@ function load(i) {
   scene.world = world;
   box(scene, game.w + 0.5, 0.5, game.h + 0.5, '#7a5c4a', 0, -0.36, 0);
   views = game.tiles.map((t) => {
-    box(world, 1, 0.1, 1, level.floor[(t.x + t.z) % 2], t.x, -0.05, t.z).castShadow = false;
-    if (t.kind === '.') return null;
+    box(world, 1, 0.1, 1, t.kind === '~' ? ['#c58f63', '#bb8559'][t.z % 2] : level.floor[(t.x + t.z) % 2], t.x, -0.05, t.z).castShadow = false;
+    if (t.kind === '.' || t.kind === '~') return null;
     const g = stationModel(t.kind), b = bar();
-    // I banchi guardano verso la cucina.
-    if (t.kind === 'D') g.rotation.y = Math.PI / 2;
-    if (t.kind === 'S' && t.z === game.h - 1) g.rotation.y = Math.PI;
+    // I banchi ai lati guardano verso il barista.
+    if (t.x === 0) g.rotation.y = Math.PI / 2;
+    if (t.x === game.w - 1) g.rotation.y = -Math.PI / 2;
     g.position.set(t.x, 0, t.z); b.position.set(t.x, 1.55, t.z);
     world.add(g, b);
-    return { t, g, b, model: null, sig: '', knife: g.getObjectByName('knife') };
+    return { t, g, b, model: null, sig: '', knife: g.getObjectByName('knife'), jet: g.getObjectByName('jet') };
   });
   ring = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.06, 1.04), new THREE.MeshBasicMaterial({ color: '#fff3a0', transparent: true, opacity: 0.55 }));
   world.add(ring);
-  chef = chefModel();
+  const seats = game.tiles.filter((t) => t.kind === 'D');
+  world.add(roomModel(game.w, seats.map((t) => t.x), seats[0].z));
+  chef = catModel(BARISTA);
+  cats.clear();
   world.add(chef.group);
   held = { model: null, sig: '' };
   puffs = [];
   $('orders').innerHTML = '';
+  $('recipes').innerHTML = level.recipes.map((k) => {
+    const from = RECIPES[k].needs ?? ['mug'];
+    return `<div class="recipe"><img src="${icons[k]}" alt="${RECIPES[k].name}"><i>=</i>${from.map((n) => `<img class="s" src="${icons[n]}" alt="">`).join('')}</div>`;
+  }).join('');
   resize();
 }
 
@@ -94,15 +102,15 @@ function resize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (!game) return;
-  // Avvicina la camera finché tutta la cucina sta nello schermo, sotto gli ordini.
+  // Avvicina la camera finché tutto il bar sta nello schermo, sotto il punteggio.
   const hw = game.w / 2, hh = game.h / 2, v = new THREE.Vector3();
-  const topLimit = 1 - 2 * Math.min(0.2, 66 / h);
+  const topLimit = 1 - 2 * Math.min(0.2, 58 / h);
   for (let d = 8; d < 45; d += 0.25) {
     camera.position.set(0, d * 0.83, d * 0.56);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
     let top = -9, bottom = 9, side = 0;
-    for (const x of [-hw, hw]) for (const [y, z] of [[1, -hh], [0, hh]]) {
+    for (const x of [-hw, hw]) for (const [y, z] of [[2.1, -hh], [0, hh]]) {
       v.set(x, y, z).project(camera);
       top = Math.max(top, v.y); bottom = Math.min(bottom, v.y); side = Math.max(side, Math.abs(v.x));
     }
@@ -135,25 +143,60 @@ function puff(x, y, z, color, n = 5) {
   }
 }
 
+// Passo, coda e zampe: uguale per barista e clienti.
+function animate(cat, who, moving, holding, dt) {
+  const phase = clock * 15 + (who.id ?? 0), walk = moving ? Math.sin(phase) : 0;
+  cat.group.position.set(who.x, 0, who.z);
+  let diff = Math.atan2(who.dx, who.dz) - cat.group.rotation.y;
+  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+  cat.group.rotation.y += diff * Math.min(1, dt * 14);
+  cat.body.position.y = Math.abs(walk) * 0.06;
+  cat.body.rotation.z = walk * 0.05;
+  cat.head.rotation.z = Math.sin(clock * 1.7 + (who.id ?? 0) * 2) * 0.05;
+  cat.tail.rotation.y = Math.sin(clock * 3.2 + (who.id ?? 0)) * 0.55;
+  cat.legs.forEach((l, i) => { l.position.z = walk * (i ? 0.11 : -0.11); });
+  cat.hands.forEach((h, i) => {
+    const side = i ? 1 : -1;
+    if (holding) h.position.set(side * 0.2, 0.4, 0.27);
+    else h.position.set(side * 0.27, 0.36, 0.06 + walk * side * 0.1);
+  });
+}
+
+const spot = new THREE.Vector3();
+function drawCustomers(dt) {
+  for (const [id, v] of cats) if (!game.customers.some((c) => c.id === id)) { v.cat.group.removeFromParent(); cats.delete(id); }
+  for (const c of game.customers) {
+    let v = cats.get(c.id);
+    if (!v) {
+      v = { cat: catModel((c.id * 5 + levelIndex) % LOOK_COUNT), slot: { model: null, sig: '' } };
+      scene.world.add(v.cat.group); cats.set(c.id, v);
+    }
+    const waiting = c.state === 'waiting', hurry = waiting && c.left / c.total < 0.3;
+    animate(v.cat, c, !waiting, c.got, dt);
+    if (waiting) v.cat.group.position.y = 0.36; // sullo sgabello
+    if (hurry) v.cat.group.position.x += Math.sin(clock * 30) * 0.02;
+    if (c.state === 'leaving') { if (c.happy) v.cat.body.position.y *= 2.4; else v.cat.head.rotation.x = 0.3; }
+    syncItem(v.slot, c.got, v.cat.body, (m) => m.position.set(0, 0.36, 0.4));
+    if (!waiting) continue;
+    const el = $('orders').querySelector(`[data-id="${c.id}"]`);
+    if (!el) continue;
+    // Il fumetto segue la testa del gattino.
+    spot.set(c.x, 1.68, c.z).applyMatrix4(scene.world.matrixWorld).project(camera);
+    el.style.left = `${(spot.x + 1) / 2 * innerWidth}px`;
+    el.style.top = `${(1 - spot.y) / 2 * innerHeight}px`;
+  }
+}
+
 let smoke = 0;
 function draw(dt) {
   clock += dt;
-  const c = game.chef, walk = c.moving ? Math.sin(clock * 16) : 0;
-  chef.group.position.set(c.x, 0, c.z);
-  const want = Math.atan2(c.dx, c.dz);
-  let diff = want - chef.group.rotation.y;
-  diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-  chef.group.rotation.y += diff * Math.min(1, dt * 16);
-  chef.body.position.y = Math.abs(walk) * 0.05 + Math.sin(clock * 3) * 0.008;
+  const c = game.chef;
+  animate(chef, c, c.moving, c.held, dt);
   chef.body.rotation.x = c.dash > 0 ? 0.35 : 0;
-  chef.legs.forEach((l, i) => { l.position.z = walk * (i ? 0.12 : -0.12); });
-  chef.hands.forEach((h, i) => {
-    const s = i ? 1 : -1;
-    if (c.held) h.position.set(s * 0.24, 0.55, 0.36);
-    else if (c.chopping) h.position.set(s * 0.16, 0.68 + (i ? Math.abs(Math.sin(clock * 14)) * 0.2 : 0), 0.4);
-    else h.position.set(s * 0.3, 0.45, 0.08 + walk * s * 0.12);
-  });
-  syncItem(held, c.held, chef.body, (m) => m.position.set(0, 0.55, 0.45));
+  if (c.chopping) chef.hands.forEach((h, i) => h.position.set(i ? 0.14 : -0.14, 0.5 + (i ? Math.abs(Math.sin(clock * 14)) * 0.2 : 0), 0.32));
+  syncItem(held, c.held, chef.body, (m) => m.position.set(0, 0.36, 0.42));
+
+  drawCustomers(dt);
 
   const target = mode === 'play' ? game.target() : null;
   ring.visible = !!target;
@@ -163,12 +206,13 @@ function draw(dt) {
     if (!v) continue;
     const { t, b } = v;
     syncItem(v, t.item, scene.world, (m) => m.position.set(t.x, restHeight(t.kind), t.z));
-    const burning = t.kind === 'S' && t.item?.state === 'cooked';
+    const burning = t.item?.state === 'cooked' || t.item?.state === 'full';
     b.visible = t.progress > 0.01;
     if (b.visible) {
       b.fill.scale.x = 0.7 * Math.min(1, t.progress);
       b.fill.material.color.set(burning ? (Math.sin(clock * 14) > 0 ? '#ff5a3c' : '#ffc23c') : '#4cc06d');
     }
+    if (v.jet) v.jet.visible = t.item?.state === 'empty' || t.item?.state === 'full';
     if (v.knife) {
       const cut = c.chopping && t === target;
       v.knife.position.set(cut ? 0.05 : 0.3, 0.85 + (cut ? Math.abs(Math.sin(clock * 14)) * 0.22 : 0), 0);
@@ -200,6 +244,17 @@ addEventListener('pointerdown', () => {
   if (A) { audio ??= new A(); audio.resume(); }
 });
 
+// Un miagolio: sale, poi scende.
+function meow(pitch = 1, delay = 0) {
+  if (!audio) return;
+  const o = audio.createOscillator(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime + delay;
+  o.type = 'sawtooth'; f.type = 'bandpass'; f.Q.value = 3;
+  o.frequency.setValueAtTime(420 * pitch, t); o.frequency.linearRampToValueAtTime(680 * pitch, t + 0.12); o.frequency.linearRampToValueAtTime(380 * pitch, t + 0.42);
+  f.frequency.setValueAtTime(700, t); f.frequency.linearRampToValueAtTime(1900, t + 0.14); f.frequency.linearRampToValueAtTime(700, t + 0.42);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.16, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+  o.connect(f).connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.46);
+}
+
 let toastTimer;
 function toast(text, ms = 1600) {
   $('toast').textContent = text; $('toast').classList.add('on');
@@ -212,13 +267,15 @@ const reactions = {
   no: () => tone(150, 0.1),
   trash: () => tone(200, 0.15, 'sawtooth', 0.04, 80),
   dash: () => { tone(240, 0.12, 'sine', 0.12, 520); puff(game.chef.x, 0.1, game.chef.z, '#fff8ea', 4); },
-  chop: (e) => { tone(700, 0.03, 'square', 0.04, 300); puff(e.tile.x, 0.95, e.tile.z, { lettuce: '#6cc04a', tomato: '#e2402f', meat: '#d9575b' }[e.tile.item.type], 2); },
+  chop: (e) => { tone(700, 0.03, 'square', 0.04, 300); puff(e.tile.x, 0.95, e.tile.z, '#8fb4cf', 2); },
   ready: () => { tone(880, 0.09, 'triangle', 0.12); tone(1175, 0.12, 'triangle', 0.12, 1175, 0.09); },
-  burnt: () => { tone(180, 0.4, 'sawtooth', 0.05, 90); toast('Carne bruciata! Buttala nel cestino'); },
-  order: () => tone(990, 0.15, 'sine', 0.1),
-  expired: () => { tone(220, 0.3, 'square', 0.05, 110); toast('Ordine scaduto: -10'); },
-  wrong: () => { tone(150, 0.2); toast('Nessuno ha ordinato questo piatto'); },
-  delivered: (e) => { [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); toast(`Consegnato! +${e.points}`); puff(game.chef.x, 1.2, game.chef.z, '#f5b82e', 10); },
+  burnt: () => { tone(180, 0.4, 'sawtooth', 0.05, 90); toast('Sardina bruciata! Buttala nel cestino'); },
+  spilled: (e) => { tone(500, 0.4, 'sine', 0.1, 120); puff(e.tile.x, 1.1, e.tile.z, '#ffffff', 10); toast('Il latte è traboccato! Buttalo nel cestino'); },
+  enter: () => { tone(1320, 0.12, 'sine', 0.07); tone(1056, 0.18, 'sine', 0.07, 1056, 0.12); }, // campanella
+  order: () => meow(1 + Math.random() * 0.5),
+  expired: () => { meow(0.6); toast('Un gattino si è stancato di aspettare: -10'); },
+  wrong: () => { tone(150, 0.2); toast('Il gattino non ha chiesto questo'); },
+  served: (e) => { [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); toast(`Purrr! +${e.points}`, 1000); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
   over: () => { [660, 520, 390].forEach((f, i) => tone(f, 0.25, 'triangle', 0.13, f, i * 0.2)); finish(); },
 };
 
@@ -227,23 +284,23 @@ function hud() {
   $('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   $('time').classList.toggle('low', s <= 20);
   $('score').textContent = game.score;
-  const box = $('orders');
-  for (const el of [...box.children]) if (!game.orders.some((o) => o.id === +el.dataset.id)) el.remove();
-  for (const o of game.orders) {
-    let el = box.querySelector(`[data-id="${o.id}"]`);
-    if (!el) {
-      const r = RECIPES[o.recipe];
-      el = document.createElement('div'); el.className = 'order'; el.dataset.id = o.id;
-      el.innerHTML = `<div class="bar"></div><img class="dish" src="${icons[o.recipe]}" alt="${r.name}"><div class="needs">${r.needs.map((n) => `<img src="${icons[n]}" alt="">`).join('')}</div>`;
-      box.append(el);
+  const box = $('orders'), waiting = game.customers.filter((c) => c.state === 'waiting');
+  for (const el of [...box.children]) if (!waiting.some((c) => c.id === +el.dataset.id)) el.remove();
+  for (const c of waiting) {
+    let el = box.querySelector(`[data-id="${c.id}"]`);
+    if (!el) { el = document.createElement('div'); el.className = 'bubble'; el.dataset.id = c.id; box.append(el); }
+    const wants = c.wants.join();
+    if (el.dataset.wants !== wants) {
+      el.dataset.wants = wants;
+      el.innerHTML = `${c.wants.map((k) => `<img src="${icons[k]}" alt="${RECIPES[k].name}">`).join('')}<div class="bar"><i></i></div>`;
     }
-    el.firstChild.style.transform = `scaleX(${o.left / o.total})`;
-    el.classList.toggle('late', o.left / o.total < 0.3);
+    el.lastChild.firstChild.style.transform = `scaleX(${c.left / c.total})`;
+    el.classList.toggle('late', c.left / c.total < 0.3);
   }
 }
 
 // ---------- menu ----------
-const SAVE = 'cucina-matta';
+const SAVE = 'miao-bar';
 let save = {};
 try { save = JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { /* salvataggio assente o rovinato */ }
 const starRow = (n, cls = '') => `<div class="stars ${cls}">${[1, 2, 3].map((i) => (i <= n ? '<em>★</em>' : '★')).join('')}</div>`;
@@ -256,9 +313,9 @@ function setMode(m, html = '') {
   releaseInput();
 }
 function menu() {
-  setMode('menu', `<h1>Cucina Matta</h1><div class="cards">${LEVELS.map((l, i) => {
+  setMode('menu', `<h1>Miao Bar</h1><div class="cards">${LEVELS.map((l, i) => {
     const locked = i > 0 && !(save[i - 1]?.stars > 0);
-    return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Prendi una stella nella cucina prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
+    return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Prendi una stella nel bar prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
   }).join('')}</div><small>Versione 1.${VERSION}</small>`);
 }
 function play(i) { load(i); setMode('play'); toast(LEVELS[i].hint, 4500); }
@@ -271,8 +328,8 @@ function finish() {
   save[levelIndex] = { stars: Math.max(stars, old.stars), score: Math.max(game.score, old.score) };
   try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* memoria non disponibile */ }
   const next = LEVELS[levelIndex + 1] && save[levelIndex].stars > 0;
-  setMode('over', `<h1>${stars ? 'Turno finito!' : 'Riproviamo?'}</h1>${starRow(stars, 'big')}<div>Punti: ${game.score} · Consegnati: ${game.delivered} · Persi: ${game.failed}${stars < 3 ? `<br>Prossima stella a ${game.level.stars[stars]} punti` : ''}</div>
-    <div class="row">${next ? `<button class="go" data-play="${levelIndex + 1}">Prossima cucina</button>` : ''}<button class="go ${next ? 'alt' : ''}" data-play="${levelIndex}">Rigioca</button><button class="go alt" data-menu>Menu</button></div>`);
+  setMode('over', `<h1>${stars ? 'Turno finito!' : 'Riproviamo?'}</h1>${starRow(stars, 'big')}<div>Punti: ${game.score} · Gattini felici: ${game.delivered} · Andati via: ${game.failed}${stars < 3 ? `<br>Prossima stella a ${game.level.stars[stars]} punti` : ''}</div>
+    <div class="row">${next ? `<button class="go" data-play="${levelIndex + 1}">Prossimo bar</button>` : ''}<button class="go ${next ? 'alt' : ''}" data-play="${levelIndex}">Rigioca</button><button class="go alt" data-menu>Menu</button></div>`);
 }
 $('menu').addEventListener('click', (e) => {
   const b = e.target.closest('button');
@@ -336,4 +393,4 @@ renderer.setAnimationLoop((now) => {
   }
   draw(dt);
 });
-window.__cucina = { get game() { return game; }, play };
+window.__bar = { get game() { return game; }, play };

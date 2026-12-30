@@ -1,6 +1,6 @@
-# Cucina Matta
+# Miao Bar
 
-Gioco di cucina low poly per Android: prepara i piatti ordinati prima che scada il tempo.
+Gioco low poly per Android: un bar di gattini dove si servono latte alla spina e sardine, prima che i clienti si stanchino.
 
 **[Scarica l'ultimo APK](https://github.com/19241927/cc/releases/latest/download/cucina-matta.apk)**
 
@@ -10,7 +10,7 @@ A ogni modifica GitHub esegue i test, crea un nuovo APK e lo pubblica nelle rele
 L'app scarica da sola le novità del gioco, senza chiedere nulla. Solo se cambia la cartella
 `android/` serve un nuovo APK, e l'app propone di installarlo.
 
-- `game/`: il gioco (Three.js). Ricette e cucine sono in `game/src/levels.js`.
+- `game/`: il gioco (Three.js). Ricette e bar sono in `game/src/levels.js`.
 - `android/`: l'app che lo contiene e gli aggiornamenti.
 
 Prova sul computer: `cd game && npm ci && npm run build`, poi apri `game/dist/index.html`.

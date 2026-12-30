@@ -154,7 +154,7 @@ class Updater {
     private void ask(String tag) {
         new AlertDialog.Builder(activity)
             .setTitle("Nuova versione disponibile")
-            .setMessage("Vuoi aggiornare Cucina Matta? I tuoi record restano salvati.")
+            .setMessage("Vuoi aggiornare Miao Bar? I tuoi record restano salvati.")
             .setPositiveButton("Aggiorna", (d, w) -> install(tag))
             .setNegativeButton("Più tardi", null)
             .show();
@@ -163,7 +163,7 @@ class Updater {
     private void install(String tag) {
         if (!activity.getPackageManager().canRequestPackageInstalls()) {
             waitingForPermission = tag;
-            toast("Consenti a Cucina Matta di installare app, poi torna indietro");
+            toast("Consenti a Miao Bar di installare app, poi torna indietro");
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:" + activity.getPackageName())));
             return;

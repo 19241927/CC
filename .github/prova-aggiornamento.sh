@@ -11,34 +11,31 @@ tocca() { # tocca il pulsante con questo testo
     if [ -n "$xy" ]; then set -- $xy; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); return 0; fi
     sleep 2
   done
-  echo "Pulsante non trovato: $1"; return 1
+  echo "Pulsante non trovato: $1"; schermo; return 1
+}
+schermo() { # cosa c'è sullo schermo, leggibile dal log
+  adb shell dumpsys activity activities | grep -m3 -E 'ResumedActivity|topResumed'
+  adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml | grep -oE 'text="[^"]+"' | head -20
 }
 versione() { adb shell dumpsys package $APP | grep -m1 -o 'versionCode=[0-9]*'; }
 
-echo "== Aggiornamento silenzioso del gioco da v$BASE"
-curl -sfL -o base.apk "$R/download/v$BASE/cucina-matta.apk"
-adb install base.apk
-adb logcat -c
-adb shell am start -W -n $APP/.MainActivity
-for _ in $(seq 30); do adb logcat -d -s Updater:* | grep -q 'Gioco aggiornato' && break; sleep 2; done
-adb logcat -d -s Updater:* AndroidRuntime:E chromium:*
-adb logcat -d -s Updater:* | grep -q 'Gioco aggiornato'; esito=$?
-sleep 6; foto 1-dopo-aggiornamento
-adb shell am force-stop $APP
-adb shell am start -W -n $APP/.MainActivity; sleep 10; foto 2-riavvio
-versione
-
-echo "== Nuovo APK a partire da v1"
-adb uninstall $APP
-curl -sfL -o v1.apk "$R/download/v1/cucina-matta.apk"
-adb install v1.apk
-adb shell appops set $APP REQUEST_INSTALL_PACKAGES allow
-adb logcat -c
-adb shell am start -W -n $APP/.MainActivity
-sleep 5; foto 3-avviso
-tocca Aggiorna; tocca 'Update|Install'
-for _ in $(seq 15); do [ "$(versione)" != versionCode=1 ] && break; sleep 2; done
-versione; foto 4-dopo-apk
-adb logcat -d -s Updater:* AndroidRuntime:E
-[ "$(versione)" != versionCode=1 ] || esito=1
+prova() { # $1 = versione di partenza
+  echo "== Da v$1"
+  adb uninstall $APP >/dev/null
+  curl -sfL -o vecchio.apk "$R/download/v$1/cucina-matta.apk" && adb install vecchio.apk || return 1
+  adb shell appops set $APP REQUEST_INSTALL_PACKAGES allow
+  adb logcat -c
+  adb shell am start -W -n $APP/.MainActivity >/dev/null
+  sleep 12; foto "v$1-avvio"
+  if adb logcat -d -s Updater:* | grep 'Gioco aggiornato'; then return 0; fi
+  tocca Aggiorna || return 1
+  sleep 8; foto "v$1-conferma"; schermo
+  [ "$(versione)" != "versionCode=$1" ] || tocca 'Update|Install|Update anyway' 
+  for _ in $(seq 10); do [ "$(versione)" != "versionCode=$1" ] && break; sleep 2; done
+  versione
+  adb logcat -d | grep -iE 'cucinamatta|packageinstaller|Updater|AndroidRuntime' | grep -viE 'chromium|cr_' | tail -40 | cut -c1-250
+  [ "$(versione)" != "versionCode=$1" ]
+}
+esito=0
+for v in $BASI; do if prova "$v"; then echo "ESITO v$v: ok"; else echo "ESITO v$v: fallito"; esito=1; fi; done
 exit $esito

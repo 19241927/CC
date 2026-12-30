@@ -6,20 +6,24 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 [hidden] { display: none !important; }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #hud { position: fixed; inset: 0; }
-#orders { position: absolute; top: 8px; left: 28px; display: flex; gap: 8px; }
-.order { position: relative; height: 54px; padding: 6px 6px 0 2px; display: flex; align-items: center; background: var(--paper); border-radius: 8px; overflow: hidden; box-shadow: 0 3px 0 #0003; }
-.order .bar { position: absolute; inset: 0 0 auto; height: 6px; background: var(--green); transform-origin: left; }
-.order.late .bar { background: var(--red); }
-.order .dish { width: 46px; height: 46px; }
-.order .needs { width: 44px; display: flex; flex-wrap: wrap; justify-content: center; }
-.order .needs img { width: 22px; height: 22px; }
+#orders { position: absolute; inset: 0; pointer-events: none; }
+.bubble { position: absolute; transform: translate(-50%, -100%); padding: 2px 5px 9px; display: flex; background: #fff; border-radius: 13px; animation: pop .25s ease-out; }
+.bubble::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
+.bubble img { width: 38px; height: 38px; }
+.bubble .bar { position: absolute; left: 7px; right: 7px; bottom: 4px; height: 5px; border-radius: 3px; background: #e6dfd2; overflow: hidden; }
+.bubble .bar i { display: block; height: 100%; background: var(--green); transform-origin: left; }
+.bubble.late .bar i { background: var(--red); }
+@keyframes pop { from { transform: translate(-50%, -100%) scale(.4); } }
+#recipes { position: absolute; top: 8px; left: 28px; display: flex; gap: 6px; }
+.recipe { display: flex; align-items: center; height: 40px; padding: 0 6px 0 3px; background: var(--paper); border-radius: 8px; box-shadow: 0 3px 0 #0003; }
+.recipe img { width: 36px; height: 36px; } .recipe .s { width: 27px; height: 27px; } .recipe i { font-style: normal; opacity: .5; }
 #stats { position: absolute; top: 8px; right: 84px; display: flex; gap: 8px; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
 #stats div { background: var(--paper); border-radius: 8px; padding: 7px 12px; min-width: 66px; text-align: center; box-shadow: 0 3px 0 #0003; }
 #score { background: var(--gold) !important; }
 #time.low { background: var(--red); color: #fff; }
 #pause { position: absolute; top: 8px; right: 28px; width: 48px; height: 40px; border-radius: 8px; background: var(--paper); box-shadow: 0 3px 0 #0003; }
 #pause i { display: inline-block; width: 5px; height: 17px; background: var(--ink); margin: 2px 2px 0; border-radius: 1px; }
-#toast { position: absolute; bottom: 12px; left: 46%; transform: translate(-50%, 0); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; text-align: center; max-width: 46vw; }
+#toast { position: absolute; bottom: 26%; left: 50%; transform: translate(-50%, 0); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; text-align: center; max-width: 46vw; }
 #toast.on { opacity: 1; }
 #stick { position: absolute; left: 44px; bottom: 28px; width: 124px; height: 124px; border-radius: 50%; background: #33283d33; border: 3px solid #fff8; pointer-events: none; }
 #knob { position: absolute; left: 32px; top: 32px; width: 54px; height: 54px; border-radius: 50%; background: var(--paper); box-shadow: 0 3px 0 #0003; }
