@@ -259,7 +259,7 @@ function menu() {
   setMode('menu', `<h1>Cucina Matta</h1><div class="cards">${LEVELS.map((l, i) => {
     const locked = i > 0 && !(save[i - 1]?.stars > 0);
     return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Prendi una stella nella cucina prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
-  }).join('')}</div>`);
+  }).join('')}</div><small>Versione 1.${VERSION}</small>`);
 }
 function play(i) { load(i); setMode('play'); toast(LEVELS[i].hint, 4500); }
 function pause() {
