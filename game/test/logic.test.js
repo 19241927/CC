@@ -53,6 +53,8 @@ LEVELS.forEach((level, n) => level.recipes.forEach((recipe) => {
     take(g, 'D', (t) => t === c.seat);
     assert.equal(g.chef.held, null);
     assert.equal(g.delivered, 1);
+    assert.equal(c.state, 'eating');
+    wait(g, 2.4);
     assert.equal(c.state, 'leaving');
     wait(g, 10);
     assert.ok(!g.customers.includes(c));

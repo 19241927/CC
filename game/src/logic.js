@@ -4,6 +4,7 @@ import { RECIPES } from './levels.js';
 export const CHOP_TIME = 1.5;
 const SPEED = 3.7, DASH_SPEED = 9, DASH_TIME = 0.16, DASH_WAIT = 0.6, RADIUS = 0.32;
 const WALK = 2.6; // velocità dei clienti
+const EAT_TIME = 2.2; // quanto restano a gustarsi l'ordine
 const SOURCES = { F: ['sardine', 'raw'], B: ['bread', 'raw'], G: ['bowl', 'empty'] };
 // Banchi che lavorano da soli: stato -> [stato dopo, secondi]. Il secondo passaggio è il guaio.
 const TIMED = {
@@ -130,6 +131,7 @@ export class Game {
       else { this.addCustomer(free[Math.floor(this.random() * free.length)]); this.nextCustomer = this.level.every; }
     }
     for (const c of this.customers) {
+      if (c.state === 'eating') { c.eat -= dt; if (c.eat <= 0) this.leave(c, true); continue; }
       if (c.state === 'waiting') {
         c.left -= dt;
         if (c.left <= 0 && c.state === 'waiting') {
@@ -178,7 +180,7 @@ export class Game {
     const points = RECIPES[dish].points + Math.ceil(5 * c.left / c.total);
     this.score += points;
     this.emit('served', { points, customer: c });
-    if (!c.wants.length) { this.delivered++; this.leave(c, true); }
+    if (!c.wants.length) { this.delivered++; c.state = 'eating'; c.eat = EAT_TIME; }
     return true;
   }
 

@@ -105,54 +105,116 @@ export function stationModel(kind) {
 // Dove si appoggia un oggetto su ciascun banco.
 export const restHeight = (kind) => H + ({ C: 0.05, S: 0.09, K: 0 }[kind] ?? 0);
 
-// pelo, muso, punte/macchie, maglietta, accessorio
-const LOOKS = [
-  ['#e79a4b', '#fff0d9', '#c9742c', '#5fae9b', 'scarf'],
-  ['#9aa3b0', '#eef1f4', '#717b8a', '#f0b93f', 'glasses'],
-  ['#4a4452', '#d9d2dd', '#363140', '#e8706a', 'bow'],
-  ['#fbf4e8', '#ffffff', '#e79a4b', '#6f9fd8', 'cap'],
-  ['#d9b48a', '#fbecd6', '#7d573d', '#b487c9', 'flower'],
-  ['#8b6248', '#f1ddc6', '#694732', '#8fbf5a', 'cap'],
-];
-export const LOOK_COUNT = LOOKS.length;
-export const BARISTA = ['#fff3df', '#ffffff', '#ee9f56', '#ffffff', 'barista'];
+// ---------- gattini ----------
+// Tutto ciò che si può scegliere nell'editor. I clienti pescano dagli stessi colori.
+export const CHOICES = {
+  fur: { label: 'Pelo', colors: ['#fff3df', '#ee9f56', '#9aa3b0', '#4a4452', '#8b6248', '#d9b48a', '#f2b8c0', '#a9c8e8'] },
+  pattern: { label: 'Disegno', names: { stripes: 'Tigrato', patches: 'Macchie', siamese: 'Siamese', plain: 'Tinta unita' } },
+  dark: { label: 'Tinta', colors: ['#ee9f56', '#c9742c', '#694732', '#363140', '#717b8a', '#ffffff', '#d97f92', '#6f9fd8'] },
+  eyes: { label: 'Occhi', colors: ['#2b2430', '#3f8f5a', '#3d78b8', '#b07a1e', '#8a5bb0'] },
+  shirt: { label: 'Maglietta', colors: ['#ffffff', '#5fae9b', '#f0b93f', '#e8706a', '#6f9fd8', '#b487c9', '#8fbf5a', '#33283d'] },
+  apron: { label: 'Grembiule', colors: ['#3f7f78', '#e8706a', '#f0b93f', '#5b6fb5', '#8a5a3c', '#33283d', '#d97fa8', '#ffffff'] },
+  extra: { label: 'Accessorio', names: { beret: 'Basco', cap: 'Cappellino', bow: 'Fiocco', flower: 'Fiore', glasses: 'Occhiali', scarf: 'Sciarpa', none: 'Niente' } },
+};
+export const DEFAULT_LOOK = { fur: '#fff3df', pattern: 'stripes', dark: '#ee9f56', eyes: '#2b2430', shirt: '#ffffff', apron: '#3f7f78', extra: 'beret' };
+const options = (k) => CHOICES[k].colors ?? Object.keys(CHOICES[k].names);
 
-// Un gattino in piedi: testa grande, corpo piccolo, vestito.
+export function randomLook(random = Math.random) {
+  const look = {};
+  for (const k of Object.keys(CHOICES)) look[k] = options(k)[Math.floor(random() * options(k).length)];
+  while (look.dark === look.fur) look.dark = options('dark')[Math.floor(random() * options('dark').length)];
+  return look;
+}
+// Un salvataggio vecchio o rovinato non deve rompere il gattino.
+export function validLook(saved) {
+  const look = { ...DEFAULT_LOOK };
+  for (const k of Object.keys(CHOICES)) if (options(k).includes(saved?.[k])) look[k] = saved[k];
+  return look;
+}
+
+const ARM = 0.32;
+const DOWN = new THREE.Vector3(0, -1, 0), reach = new THREE.Vector3();
+// Porta una zampa in un punto (coordinate del corpo): il braccio si orienta e si allunga da solo.
+export function moveHand(cat, i, x, y, z, k = 1) {
+  const arm = cat.arms[i];
+  arm.hand.lerp(reach.set(x, y, z), k);
+  reach.copy(arm.hand).sub(arm.group.position);
+  const len = Math.max(0.05, reach.length());
+  arm.group.quaternion.setFromUnitVectors(DOWN, reach.divideScalar(len));
+  arm.sleeve.scale.y = arm.fur.scale.y = len / ARM;
+  arm.sleeve.position.y = -len * 0.25; arm.fur.position.y = -len * 0.7; arm.paw.position.y = -len;
+}
+
+// Un gattino in piedi, con braccia e gambe che si muovono.
 export function catModel(look) {
-  const [fur, light, dark, shirt, extra] = Array.isArray(look) ? look : LOOKS[look];
+  const { fur, pattern, dark, eyes: iris, shirt, apron, extra } = look;
+  const light = fur === '#fff3df' ? '#ffffff' : '#fff3e2';
+  const tip = pattern === 'plain' ? fur : dark, limb = pattern === 'siamese' ? dark : fur;
   const g = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
-  const legs = [-1, 1].map((s) => { const l = cyl(g, 0.075, 0.085, 0.2, 7, fur, s * 0.11, 0.1, 0); return l; });
-  cyl(body, 0.15, 0.25, 0.36, 9, shirt, 0, 0.35, 0);
-  const tail = new THREE.Group(); tail.position.set(0, 0.26, -0.2);
-  [[0.02, -0.07, 0.06], [0.1, -0.16, 0.06], [0.21, -0.19, 0.058], [0.31, -0.15, 0.055]].forEach(([y, z, r], i) => ball(tail, r, i === 3 ? dark : fur, 0, y, z));
-  body.add(tail);
-  const hands = [-1, 1].map((s) => ball(body, 0.08, fur, s * 0.27, 0.36, 0.06));
 
-  head.position.y = 0.78;
-  const skull = ball(head, 0.33, fur, 0, 0, 0, 2); skull.scale.set(1.12, 0.94, 1);
+  const legs = [-1, 1].map((s) => {
+    const l = new THREE.Group(); l.position.set(s * 0.105, 0.36, 0);
+    cyl(l, 0.09, 0.075, 0.3, 7, apron ? '#4d4a66' : shirt, 0, -0.14, 0);
+    const foot = ball(l, 0.09, limb, 0, -0.3, 0.035); foot.scale.set(0.95, 0.7, 1.35);
+    g.add(l); return l;
+  });
+  cyl(body, 0.14, 0.2, 0.42, 9, shirt, 0, 0.54, 0);
+  cyl(body, 0.2, 0.18, 0.08, 9, apron ? '#4d4a66' : shirt, 0, 0.35, 0);
+  const tail = new THREE.Group(); tail.position.set(0, 0.4, -0.16);
+  [[0, -0.07, 0.058], [0.06, -0.17, 0.058], [0.16, -0.23, 0.056], [0.27, -0.24, 0.054], [0.37, -0.2, 0.052]].forEach(([y, z, r], i) => ball(tail, r, i > 2 || (pattern === 'stripes' && i === 1) ? tip : fur, 0, y, z));
+  body.add(tail);
+  const arms = [-1, 1].map((s) => {
+    const group = new THREE.Group(); group.position.set(s * 0.16, 0.7, 0);
+    const sleeve = cyl(group, 0.065, 0.07, ARM * 0.55, 7, shirt, 0, 0, 0);
+    const f = cyl(group, 0.05, 0.05, ARM * 0.6, 7, limb, 0, 0, 0);
+    const paw = ball(group, 0.075, limb, 0, 0, 0);
+    body.add(group);
+    return { group, sleeve, fur: f, paw, hand: new THREE.Vector3(s * 0.27, 0.42, 0.04) };
+  });
+
+  head.position.y = 1.04;
+  const skull = ball(head, 0.33, fur, 0, 0, 0, 2); skull.scale.set(1.1, 0.93, 0.98);
+  const eyes = [];
   for (const s of [-1, 1]) {
-    const ear = cone(head, 0.13, 0.24, 4, s < 0 ? dark : fur, s * 0.21, 0.33, 0); ear.rotation.set(0, Math.PI / 4, -s * 0.28); ear.scale.z = 0.8;
+    const patch = pattern === 'siamese' || (pattern === 'patches' && s < 0);
+    const ear = cone(head, 0.13, 0.25, 4, patch || pattern === 'stripes' ? dark : fur, s * 0.21, 0.33, 0); ear.rotation.set(0, Math.PI / 4, -s * 0.28); ear.scale.z = 0.8;
     const inner = cone(head, 0.07, 0.14, 4, '#f2a3a0', s * 0.205, 0.31, 0.06); inner.rotation.set(0.1, Math.PI / 4, -s * 0.28);
-    const eye = ball(head, 0.055, '#2b2430', s * 0.145, 0.01, 0.295); eye.scale.set(0.85, 1.35, 0.5);
-    ball(head, 0.018, '#ffffff', s * 0.145 + 0.018, 0.045, 0.325, 0);
+    if (patch) { const p = ball(head, 0.13, dark, s * 0.15, 0.02, 0.215); p.scale.set(1, 1.15, 0.6); }
+    const eye = new THREE.Group(); eye.position.set(s * 0.145, 0.01, 0.295); head.add(eye);
+    const e = ball(eye, 0.058, iris, 0, 0, 0); e.scale.set(0.85, 1.35, 0.5);
+    if (iris !== '#2b2430') { const p = ball(eye, 0.034, '#2b2430', 0, 0, 0.017); p.scale.set(0.8, 1.5, 0.5); }
+    ball(eye, 0.018, '#ffffff', 0.018, 0.035, 0.034, 0);
+    eyes.push(eye);
     const cheek = ball(head, 0.045, '#f5a9a0', s * 0.235, -0.09, 0.235); cheek.scale.z = 0.4;
     for (const y of [-0.05, -0.1]) box(head, 0.16, 0.012, 0.012, light, s * 0.36, y, 0.2).rotation.z = s * (y + 0.075) * 3;
-    const m = ball(head, 0.075, light, s * 0.05, -0.1, 0.29); m.scale.set(1, 0.8, 0.7);
+    const m = ball(head, 0.075, pattern === 'siamese' ? dark : light, s * 0.05, -0.1, 0.29); m.scale.set(1, 0.8, 0.7);
   }
   ball(head, 0.03, '#e8706a', 0, -0.055, 0.345, 0);
-  for (const x of [-0.08, 0, 0.08]) box(head, 0.035, 0.03, 0.13, dark, x, 0.295 - Math.abs(x) * 0.3, 0.11).rotation.x = 0.4;
+  if (pattern === 'stripes') for (const x of [-0.08, 0, 0.08]) box(head, 0.035, 0.03, 0.13, dark, x, 0.295 - Math.abs(x) * 0.3, 0.11).rotation.x = 0.4;
+  if (pattern === 'patches') { const p = ball(head, 0.17, dark, 0.13, 0.17, -0.13); p.scale.set(1, 0.9, 0.9); }
 
-  if (extra === 'barista') {
-    box(body, 0.3, 0.27, 0.05, '#3f7f78', 0, 0.31, 0.2); box(body, 0.13, 0.07, 0.03, '#f0b93f', 0, 0.33, 0.235);
-    for (const s of [-1, 1]) { const b = cone(body, 0.06, 0.1, 4, '#e8706a', s * 0.055, 0.5, 0.19); b.rotation.z = s * Math.PI / 2; }
-    cyl(head, 0.19, 0.2, 0.07, 9, '#3f7f78', 0, 0.33, -0.02); cyl(head, 0.13, 0.19, 0.08, 9, '#3f7f78', 0, 0.4, -0.02);
-  } else if (extra === 'scarf') { cyl(body, 0.2, 0.22, 0.09, 9, '#e8706a', 0, 0.5, 0); box(body, 0.09, 0.18, 0.05, '#e8706a', 0.1, 0.4, 0.2); }
-  else if (extra === 'glasses') { for (const s of [-1, 1]) { const t = add(head, geo('lens', () => new THREE.TorusGeometry(0.085, 0.014, 5, 10)), '#2b2430', s * 0.145, 0.01, 0.335); t.castShadow = false; } box(head, 0.1, 0.02, 0.02, '#2b2430', 0, 0.02, 0.35); }
-  else if (extra === 'bow') for (const s of [-1, 1]) { const b = cone(head, 0.08, 0.13, 4, '#f0b93f', 0.17 + s * 0.065, 0.33, 0.14); b.rotation.z = s * Math.PI / 2; }
-  else if (extra === 'cap') { cyl(head, 0.17, 0.23, 0.13, 9, shirt, 0, 0.33, 0); box(head, 0.28, 0.03, 0.2, shirt, 0, 0.285, 0.22); }
-  else { for (let i = 0; i < 5; i++) ball(head, 0.045, '#ffffff', 0.2 + Math.cos(i * 1.257) * 0.06, 0.27 + Math.sin(i * 1.257) * 0.06, 0.18, 0); ball(head, 0.04, '#f0b93f', 0.2, 0.27, 0.2, 0); }
-  body.add(head); g.add(body);
-  return { group: g, body, head, tail, legs, hands };
+  if (apron) {
+    box(body, 0.25, 0.2, 0.04, apron, 0, 0.6, 0.155).rotation.x = -0.12; box(body, 0.33, 0.24, 0.05, apron, 0, 0.4, 0.19);
+    box(body, 0.14, 0.07, 0.03, '#fff3df', 0, 0.42, 0.22);
+    if (extra !== 'scarf') for (const s of [-1, 1]) { const b = cone(body, 0.05, 0.09, 4, '#e8706a', s * 0.05, 0.71, 0.17); b.rotation.z = s * Math.PI / 2; }
+  }
+  const hat = apron || shirt;
+  if (extra === 'beret') { cyl(head, 0.19, 0.2, 0.07, 9, hat, 0, 0.33, -0.02); cyl(head, 0.13, 0.19, 0.08, 9, hat, 0, 0.4, -0.02); ball(head, 0.035, hat, 0, 0.46, -0.02, 0); }
+  else if (extra === 'cap') { cyl(head, 0.17, 0.23, 0.13, 9, hat, 0, 0.33, 0); box(head, 0.28, 0.03, 0.2, hat, 0, 0.285, 0.22); }
+  else if (extra === 'scarf') { cyl(body, 0.18, 0.2, 0.09, 9, '#e8706a', 0, 0.73, 0); box(body, 0.09, 0.2, 0.05, '#e8706a', 0.1, 0.62, 0.19); }
+  else if (extra === 'glasses') { for (const s of [-1, 1]) add(head, geo('lens', () => new THREE.TorusGeometry(0.085, 0.014, 5, 10)), '#2b2430', s * 0.145, 0.01, 0.335).castShadow = false; box(head, 0.1, 0.02, 0.02, '#2b2430', 0, 0.02, 0.35); }
+  else if (extra === 'bow') for (const s of [-1, 1]) { const b = cone(head, 0.08, 0.13, 4, '#e8706a', 0.17 + s * 0.065, 0.33, 0.14); b.rotation.z = s * Math.PI / 2; }
+  else if (extra === 'flower') { for (let i = 0; i < 5; i++) ball(head, 0.045, i % 2 ? '#f7b7cd' : '#ffffff', 0.2 + Math.cos(i * 1.257) * 0.06, 0.27 + Math.sin(i * 1.257) * 0.06, 0.18, 0); ball(head, 0.04, '#f0b93f', 0.2, 0.27, 0.2, 0); }
+
+  // Attrezzi che compaiono nella zampa quando servono.
+  const knife = new THREE.Group(); box(knife, 0.03, 0.12, 0.28, '#dfe6ec', 0, -0.03, 0.2); box(knife, 0.05, 0.06, 0.16, '#33283d', 0, 0, 0);
+  const spatula = new THREE.Group(); box(spatula, 0.04, 0.04, 0.34, '#33283d', 0, 0, 0.12); box(spatula, 0.15, 0.02, 0.17, '#dfe6ec', 0, -0.02, 0.36);
+  knife.visible = spatula.visible = false;
+  body.add(head, knife, spatula); g.add(body);
+  g.scale.setScalar(1.15);
+  const cat = { group: g, body, head, tail, legs, arms, eyes, knife, spatula, side: 1, idle: 0 };
+  cat.arms.forEach((a, i) => moveHand(cat, i, a.hand.x, a.hand.y, a.hand.z));
+  return cat;
 }
 
 // La sala: parete di fondo con porte, finestre, scaffale e insegna a pesce.

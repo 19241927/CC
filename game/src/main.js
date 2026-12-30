@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Game } from './logic.js';
 import { LEVELS, RECIPES } from './levels.js';
-import { itemModel, stationModel, catModel, roomModel, restHeight, mat, box, BARISTA, LOOK_COUNT } from './models.js';
+import { itemModel, stationModel, catModel, roomModel, moveHand, restHeight, mat, box, CHOICES, randomLook, validLook } from './models.js';
 
 const $ = (id) => document.getElementById(id);
 const renderer = new THREE.WebGLRenderer({ canvas: $('scene'), antialias: true, preserveDrawingBuffer: false });
@@ -9,7 +9,16 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
 
-let scene, game, levelIndex = 0, chef, held, views, ring, puffs = [], cats = new Map(), mode = 'menu', clock = 0;
+let scene, game, levelIndex = 0, chef, held, views, ring, puffs = [], cats = new Map(), mode = 'menu', clock = 0, gesture = null;
+
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } // assente o rovinato
+}
+function write(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* memoria non disponibile */ }
+}
+const LOOK = 'miao-gattino';
+let myLook = validLook(read(LOOK));
 
 function lights(s) {
   s.add(new THREE.HemisphereLight('#ffffff', '#a99a90', 1.5));
@@ -24,20 +33,23 @@ function lights(s) {
 
 // Le icone degli ordini sono foto dei modelli 3D.
 const icons = {};
-function makeIcons() {
-  const s = new THREE.Scene(); lights(s);
-  const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 10);
-  cam.position.set(0.25, 0.95, 1.15); cam.lookAt(0, 0.14, 0);
-  const pr = renderer.getPixelRatio();
+const iconScene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 0.1, 10);
+function snapshot(item) {
+  const pr = renderer.getPixelRatio(), size = renderer.getSize(new THREE.Vector2());
   renderer.setPixelRatio(1); renderer.setSize(128, 128, false); renderer.setClearColor(0, 0);
-  const shot = (key, item) => {
-    const m = itemModel(item); s.add(m); renderer.render(s, cam); icons[key] = renderer.domElement.toDataURL(); s.remove(m);
-  };
+  const m = itemModel(item); iconScene.add(m); renderer.render(iconScene, cam);
+  const url = renderer.domElement.toDataURL();
+  iconScene.remove(m); renderer.setPixelRatio(pr); renderer.setSize(size.x, size.y, false);
+  return url;
+}
+function makeIcons() {
+  lights(iconScene);
+  cam.position.set(0.25, 0.95, 1.15); cam.lookAt(0, 0.14, 0);
+  const shot = (key, item) => { icons[key] = snapshot(item); };
   shot('latte', { type: 'bowl', state: 'full' });
   shot('bowl', { type: 'bowl', state: 'empty' });
   for (const [type, state] of [['sardine', 'raw'], ['sardine', 'cooked'], ['sardine', 'chopped'], ['bread', 'raw']]) shot(`${type}-${state}`, { type, state });
   for (const [k, r] of Object.entries(RECIPES)) if (r.needs) shot(k, { type: 'plate', contents: r.needs });
-  renderer.setPixelRatio(pr);
 }
 
 function bar() {
@@ -82,7 +94,8 @@ function load(i) {
   world.add(ring);
   const seats = game.tiles.filter((t) => t.kind === 'D');
   world.add(roomModel(game.w, seats.map((t) => t.x), seats[0].z));
-  chef = catModel(BARISTA);
+  chef = catModel(myLook);
+  gesture = null;
   cats.clear();
   world.add(chef.group);
   held = { model: null, sig: '' };
@@ -110,7 +123,7 @@ function resize() {
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
     let top = -9, bottom = 9, side = 0;
-    for (const x of [-hw, hw]) for (const [y, z] of [[2.1, -hh], [0, hh]]) {
+    for (const x of [-hw, hw]) for (const [y, z] of [[2.2, -hh], [0, hh]]) {
       v.set(x, y, z).project(camera);
       top = Math.max(top, v.y); bottom = Math.min(bottom, v.y); side = Math.max(side, Math.abs(v.x));
     }
@@ -143,45 +156,113 @@ function puff(x, y, z, color, n = 5) {
   }
 }
 
-// Passo, coda e zampe: uguale per barista e clienti.
-function animate(cat, who, moving, holding, dt) {
-  const phase = clock * 15 + (who.id ?? 0), walk = moving ? Math.sin(phase) : 0;
+// Movimenti comuni a barista e clienti; restituisce l'oscillazione del passo.
+function animate(cat, who, moving, dt) {
+  const id = who.id ?? 0, walk = moving ? Math.sin(clock * 14 + id) : 0;
   cat.group.position.set(who.x, 0, who.z);
   let diff = Math.atan2(who.dx, who.dz) - cat.group.rotation.y;
   diff = Math.atan2(Math.sin(diff), Math.cos(diff));
   cat.group.rotation.y += diff * Math.min(1, dt * 14);
-  cat.body.position.y = Math.abs(walk) * 0.06;
-  cat.body.rotation.z = walk * 0.05;
-  cat.head.rotation.z = Math.sin(clock * 1.7 + (who.id ?? 0) * 2) * 0.05;
-  cat.tail.rotation.y = Math.sin(clock * 3.2 + (who.id ?? 0)) * 0.55;
-  cat.legs.forEach((l, i) => { l.position.z = walk * (i ? 0.11 : -0.11); });
-  cat.hands.forEach((h, i) => {
-    const side = i ? 1 : -1;
-    if (holding) h.position.set(side * 0.2, 0.4, 0.27);
-    else h.position.set(side * 0.27, 0.36, 0.06 + walk * side * 0.1);
-  });
+  cat.body.position.y = Math.abs(walk) * 0.05 + Math.sin(clock * 2.6 + id) * 0.006;
+  cat.body.rotation.set(moving ? 0.08 : 0, 0, walk * 0.05);
+  cat.head.rotation.set(0, 0, Math.sin(clock * 1.7 + id * 2) * 0.05);
+  cat.tail.rotation.y = Math.sin(clock * 3.2 + id) * 0.55;
+  cat.legs.forEach((l, i) => { l.rotation.x = walk * (i ? 0.75 : -0.75); });
+  const blink = (clock + id * 1.3) % 3.4 < 0.12 ? 0.1 : 1;
+  for (const e of cat.eyes) e.scale.y = blink;
+  cat.knife.visible = cat.spatula.visible = false;
+  return walk;
 }
+const relaxed = (cat, i, walk, k) => { const s = i ? 1 : -1; moveHand(cat, i, s * 0.27, 0.43, 0.04 - walk * s * 0.16, k); };
+function putTool(cat, tool, i) { tool.visible = true; tool.position.copy(cat.arms[i].hand); }
+
+// Cosa sta facendo il barista in questo momento.
+function drawChef(dt, target) {
+  const c = game.chef, k = Math.min(1, dt * 18), walk = animate(chef, c, c.moving, dt), t = target;
+  if (c.dash > 0) chef.body.rotation.x = 0.4;
+  if (gesture && (gesture.left -= dt) <= 0) gesture = null;
+  const g = gesture?.type, p = gesture ? 1 - gesture.left / gesture.time : 0;
+  const near = !c.moving && !c.held && t;
+  chef.idle = c.moving || c.held || c.chopping || g ? 0 : chef.idle + dt;
+
+  if (c.held) {
+    // Da cameriere: zampa alzata dal lato della camera, così si vede sempre.
+    const toCamera = -Math.sin(chef.group.rotation.y);
+    if (Math.abs(toCamera) > 0.35) chef.want = Math.sign(toCamera);
+    chef.want ??= 1;
+    chef.side += (chef.want - chef.side) * Math.min(1, dt * 12);
+    const lift = (1 - Math.min(1, Math.abs(chef.side))) * 0.55, up = chef.want > 0 ? 1 : 0;
+    moveHand(chef, up, chef.side * 0.5, 0.9 + lift, 0.1, Math.min(1, dt * 30));
+    relaxed(chef, 1 - up, walk, k);
+    syncItem(held, c.held, chef.body, (m) => m.position.set(chef.side * 0.56, 0.97 + lift, 0.1));
+  } else {
+    syncItem(held, null);
+    if (c.chopping) {
+      const hit = Math.abs(Math.sin(clock * 14));
+      moveHand(chef, 0, -0.13, 0.79, 0.5, k); moveHand(chef, 1, 0.1, 0.86 + hit * 0.2, 0.46, 1);
+      putTool(chef, chef.knife, 1); chef.knife.rotation.x = -hit * 0.5;
+      chef.body.rotation.x = 0.14; chef.head.rotation.x = 0.2;
+    } else if (near && t.kind === 'K' && t.item?.state === 'empty') {
+      // Versa il latte: una zampa sul rubinetto, l'altra sul fianco, e dondola contento.
+      moveHand(chef, 1, 0.08, 1.05 + Math.sin(clock * 9) * 0.03, 0.56, k); moveHand(chef, 0, -0.25, 0.5, 0.1, k);
+      chef.body.rotation.z = Math.sin(clock * 5) * 0.07; chef.head.rotation.x = 0.22; chef.tail.rotation.y *= 1.5;
+    } else if (near && t.kind === 'S' && t.item) {
+      // Gira la sardina con la paletta.
+      const flip = Math.max(0, Math.sin(clock * 5));
+      moveHand(chef, 1, 0.1, 0.86 + flip * 0.16, 0.4, k); moveHand(chef, 0, -0.25, 0.5, 0.1, k);
+      putTool(chef, chef.spatula, 1); chef.spatula.rotation.x = 0.15 - flip * 0.5; chef.head.rotation.x = 0.18;
+    } else if (chef.idle > 5 && chef.idle % 7 > 5) {
+      // Senza niente da fare si lecca la zampina.
+      moveHand(chef, 1, 0.1, 0.93 + Math.sin(clock * 9) * 0.05, 0.37, k); relaxed(chef, 0, 0, k);
+      chef.head.rotation.set(0.12 + Math.sin(clock * 9) * 0.06, 0, -0.15);
+    } else for (const i of [0, 1]) relaxed(chef, i, walk, k);
+  }
+
+  if (g === 'reach') { // si sporge per prendere o posare
+    const out = Math.sin(p * Math.PI);
+    chef.body.rotation.x += out * 0.3;
+    for (const i of [0, 1]) if (!c.held || i !== (chef.want > 0 ? 1 : 0)) moveHand(chef, i, (i ? 1 : -1) * 0.13, 0.55 + out * 0.4, 0.15 + out * 0.42, 0.6);
+  } else if (g === 'happy' || g === 'scared') {
+    chef.body.position.y += Math.abs(Math.sin(p * Math.PI * (g === 'happy' ? 2 : 1))) * 0.24;
+    if (!c.held) for (const i of [0, 1]) moveHand(chef, i, (i ? 1 : -1) * 0.36, 1.12, 0.12, 0.5);
+  } else if (g === 'no') chef.head.rotation.y = Math.sin(p * Math.PI * 4) * 0.45;
+}
+const act = (type, time) => { gesture = { type, time, left: time }; };
 
 const spot = new THREE.Vector3();
 function drawCustomers(dt) {
-  for (const [id, v] of cats) if (!game.customers.some((c) => c.id === id)) { v.cat.group.removeFromParent(); cats.delete(id); }
+  for (const [id, v] of cats) if (!game.customers.some((c) => c.id === id)) { v.cat.group.removeFromParent(); v.slot.model?.removeFromParent(); cats.delete(id); }
   for (const c of game.customers) {
     let v = cats.get(c.id);
     if (!v) {
-      v = { cat: catModel((c.id * 5 + levelIndex) % LOOK_COUNT), slot: { model: null, sig: '' } };
+      v = { cat: catModel({ ...randomLook(), apron: null }), slot: { model: null, sig: '' }, age: 0 };
       scene.world.add(v.cat.group); cats.set(c.id, v);
     }
-    const waiting = c.state === 'waiting', hurry = waiting && c.left / c.total < 0.3;
-    animate(v.cat, c, !waiting, c.got, dt);
-    if (waiting) v.cat.group.position.y = 0.36; // sullo sgabello
-    if (hurry) v.cat.group.position.x += Math.sin(clock * 30) * 0.02;
-    if (c.state === 'leaving') { if (c.happy) v.cat.body.position.y *= 2.4; else v.cat.head.rotation.x = 0.3; }
-    syncItem(v.slot, c.got, v.cat.body, (m) => m.position.set(0, 0.36, 0.4));
+    const { cat } = v, k = Math.min(1, dt * 14), waiting = c.state === 'waiting', eating = c.state === 'eating';
+    const seated = waiting || eating, hurry = waiting && c.left / c.total < 0.3;
+    const walk = animate(cat, c, !seated, dt);
+    v.age = seated ? v.age + dt : 0;
+    if (seated) { cat.group.position.y = 0.16; cat.legs.forEach((l) => { l.rotation.x = -1.1; }); } // sullo sgabello
+    if (eating) { // con il muso nella ciotola, tutto contento
+      const lap = Math.sin(clock * 11);
+      cat.head.rotation.x = 0.5 + lap * 0.1; cat.body.rotation.x = 0.16; cat.tail.rotation.y *= 1.6;
+      for (const i of [0, 1]) moveHand(cat, i, (i ? 1 : -1) * 0.25, 0.63, 0.44, k);
+    } else if (hurry) { // batte la zampa sul bancone
+      cat.group.position.x += Math.sin(clock * 30) * 0.015; cat.head.rotation.y = Math.sin(clock * 6) * 0.2;
+      moveHand(cat, 1, 0.2, 0.65 + Math.abs(Math.sin(clock * 12)) * 0.13, 0.45, 1); moveHand(cat, 0, -0.2, 0.62, 0.38, k);
+    } else if (waiting && v.age < 1.3) { // saluta quando si siede
+      moveHand(cat, 1, 0.4 + Math.sin(clock * 16) * 0.09, 1.1, 0.12, k); relaxed(cat, 0, 0, k);
+    } else if (waiting) for (const i of [0, 1]) moveHand(cat, i, (i ? 1 : -1) * 0.2, 0.62, 0.38, k);
+    else {
+      for (const i of [0, 1]) relaxed(cat, i, walk, k);
+      if (c.state === 'leaving') { if (c.happy) cat.body.position.y *= 2.4; else cat.head.rotation.x = 0.35; }
+    }
+    syncItem(v.slot, eating ? c.got : null, scene.world, (m) => m.position.set(c.x, 0.82, c.seat.z - 0.22));
     if (!waiting) continue;
     const el = $('orders').querySelector(`[data-id="${c.id}"]`);
     if (!el) continue;
     // Il fumetto segue la testa del gattino.
-    spot.set(c.x, 1.68, c.z).applyMatrix4(scene.world.matrixWorld).project(camera);
+    spot.set(c.x, 1.86, c.z).applyMatrix4(scene.world.matrixWorld).project(camera);
     el.style.left = `${(spot.x + 1) / 2 * innerWidth}px`;
     el.style.top = `${(1 - spot.y) / 2 * innerHeight}px`;
   }
@@ -190,15 +271,11 @@ function drawCustomers(dt) {
 let smoke = 0;
 function draw(dt) {
   clock += dt;
-  const c = game.chef;
-  animate(chef, c, c.moving, c.held, dt);
-  chef.body.rotation.x = c.dash > 0 ? 0.35 : 0;
-  if (c.chopping) chef.hands.forEach((h, i) => h.position.set(i ? 0.14 : -0.14, 0.5 + (i ? Math.abs(Math.sin(clock * 14)) * 0.2 : 0), 0.32));
-  syncItem(held, c.held, chef.body, (m) => m.position.set(0, 0.36, 0.42));
-
+  if (mode === 'cat') return drawStudio(dt);
   drawCustomers(dt);
 
-  const target = mode === 'play' ? game.target() : null;
+  const c = game.chef, target = mode === 'play' ? game.target() : null;
+  drawChef(dt, target);
   ring.visible = !!target;
   if (target) ring.position.set(target.x, 0.76, target.z);
   smoke -= dt;
@@ -213,10 +290,7 @@ function draw(dt) {
       b.fill.material.color.set(burning ? (Math.sin(clock * 14) > 0 ? '#ff5a3c' : '#ffc23c') : '#4cc06d');
     }
     if (v.jet) v.jet.visible = t.item?.state === 'empty' || t.item?.state === 'full';
-    if (v.knife) {
-      const cut = c.chopping && t === target;
-      v.knife.position.set(cut ? 0.05 : 0.3, 0.85 + (cut ? Math.abs(Math.sin(clock * 14)) * 0.22 : 0), 0);
-    }
+    if (v.knife) v.knife.visible = !(c.chopping && t === target); // ce l'ha in mano il barista
     if (smoke <= 0 && t.kind === 'S' && t.item) puff(t.x, 1.05, t.z, t.item.state === 'burnt' ? '#3a3638' : '#f4f1ec', 1);
   }
   if (smoke <= 0) smoke = 0.25;
@@ -262,34 +336,48 @@ function toast(text, ms = 1600) {
 }
 
 const reactions = {
-  pick: () => tone(420, 0.07, 'triangle', 0.12, 620),
-  drop: () => tone(320, 0.07, 'triangle', 0.12, 210),
-  no: () => tone(150, 0.1),
-  trash: () => tone(200, 0.15, 'sawtooth', 0.04, 80),
+  pick: () => act('reach', 0.22) || tone(420, 0.07, 'triangle', 0.12, 620),
+  drop: () => act('reach', 0.22) || tone(320, 0.07, 'triangle', 0.12, 210),
+  no: () => { act('no', 0.4); tone(150, 0.1); },
+  trash: () => act('reach', 0.25) || tone(200, 0.15, 'sawtooth', 0.04, 80),
   dash: () => { tone(240, 0.12, 'sine', 0.12, 520); puff(game.chef.x, 0.1, game.chef.z, '#fff8ea', 4); },
   chop: (e) => { tone(700, 0.03, 'square', 0.04, 300); puff(e.tile.x, 0.95, e.tile.z, '#8fb4cf', 2); },
   ready: () => { tone(880, 0.09, 'triangle', 0.12); tone(1175, 0.12, 'triangle', 0.12, 1175, 0.09); },
-  burnt: () => { tone(180, 0.4, 'sawtooth', 0.05, 90); toast('Sardina bruciata! Buttala nel cestino'); },
-  spilled: (e) => { tone(500, 0.4, 'sine', 0.1, 120); puff(e.tile.x, 1.1, e.tile.z, '#ffffff', 10); toast('Il latte è traboccato! Buttalo nel cestino'); },
+  burnt: () => { act('scared', 0.45); tone(180, 0.4, 'sawtooth', 0.05, 90); toast('Sardina bruciata! Buttala nel cestino'); },
+  spilled: (e) => { act('scared', 0.45); tone(500, 0.4, 'sine', 0.1, 120); puff(e.tile.x, 1.1, e.tile.z, '#ffffff', 10); toast('Il latte è traboccato! Buttalo nel cestino'); },
   enter: () => { tone(1320, 0.12, 'sine', 0.07); tone(1056, 0.18, 'sine', 0.07, 1056, 0.12); }, // campanella
   order: () => meow(1 + Math.random() * 0.5),
   expired: () => { meow(0.6); toast('Un gattino si è stancato di aspettare: -10'); },
-  nobody: () => { tone(150, 0.1); toast('Qui non c\'è nessun gattino da servire'); },
-  wrong: () => { tone(150, 0.2); toast('Il gattino non ha chiesto questo'); },
-  served: (e) => { [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); toast(`Purrr! +${e.points}`, 1000); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
+  nobody: () => { act('no', 0.4); tone(150, 0.1); toast('Qui non c\'è nessun gattino da servire'); },
+  wrong: () => { act('no', 0.4); tone(150, 0.2); toast('Il gattino non ha chiesto questo'); },
+  served: (e) => { act('happy', 0.7); [660, 880, 1320].forEach((f, i) => tone(f, 0.12, 'triangle', 0.13, f, i * 0.09)); meow(1.6, 0.25); toast(`Purrr! +${e.points}`, 1000); puff(e.customer.x, 1.3, e.customer.z, '#e8706a', 8); },
   over: () => { [660, 520, 390].forEach((f, i) => tone(f, 0.25, 'triangle', 0.13, f, i * 0.2)); finish(); },
 };
+
+// I pulsanti dicono cosa fanno adesso, e quello giallo mostra cosa hai in mano.
+function setButton(id, text, icon = null) {
+  const el = $(id), key = text + (icon ?? '').length;
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.innerHTML = (icon ? `<img src="${icon}" alt="">` : '') + text;
+}
+function iconOf(item) { return icons[signature(item)] ??= snapshot(item); }
 
 function hud() {
   const s = Math.ceil(game.time);
   $('time').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   $('time').classList.toggle('low', s <= 20);
   $('score').textContent = game.score;
+  const c = game.chef, t = game.target();
+  const look = c.held ? iconOf(c.held) : null;
+  setButton('grab', !c.held ? 'Prendi' : t?.kind === 'D' ? 'Servi' : t?.kind === 'X' ? 'Butta' : 'Posa', look);
+  setButton('act', t?.kind === 'C' && t.item?.state === 'raw' && !c.held ? 'Taglia' : 'Scatta');
+
   const box = $('orders'), waiting = game.customers.filter((c) => c.state === 'waiting');
   for (const el of [...box.children]) if (!waiting.some((c) => c.id === +el.dataset.id)) el.remove();
   for (const c of waiting) {
     let el = box.querySelector(`[data-id="${c.id}"]`);
-    if (!el) { el = document.createElement('div'); el.className = 'bubble'; el.dataset.id = c.id; box.append(el); }
+    if (!el) { el = document.createElement('div'); el.className = `bubble${c.wants.length > 1 ? ' two' : ''}`; el.dataset.id = c.id; box.append(el); }
     const wants = c.wants.join();
     if (el.dataset.wants !== wants) {
       el.dataset.wants = wants;
@@ -302,14 +390,14 @@ function hud() {
 
 // ---------- menu ----------
 const SAVE = 'miao-bar';
-let save = {};
-try { save = JSON.parse(localStorage.getItem(SAVE)) || {}; } catch { /* salvataggio assente o rovinato */ }
+const save = read(SAVE) || {};
 const starRow = (n, cls = '') => `<div class="stars ${cls}">${[1, 2, 3].map((i) => (i <= n ? '<em>★</em>' : '★')).join('')}</div>`;
 
 function setMode(m, html = '') {
   mode = m;
   $('hud').hidden = m !== 'play';
   $('menu').hidden = m === 'play';
+  $('menu').classList.toggle('editor', m === 'cat');
   $('menu').innerHTML = html;
   releaseInput();
 }
@@ -317,8 +405,50 @@ function menu() {
   setMode('menu', `<h1>Miao Bar</h1><div class="cards">${LEVELS.map((l, i) => {
     const locked = i > 0 && !(save[i - 1]?.stars > 0);
     return `<button class="card" data-play="${i}" ${locked ? 'disabled' : ''}><b>${l.name}</b>${starRow(save[i]?.stars ?? 0)}<small>${locked ? 'Prendi una stella nel bar prima' : `Record: ${save[i]?.score ?? 0}`}</small></button>`;
-  }).join('')}</div><small>Versione 1.${VERSION}</small>`);
+  }).join('')}</div><button class="go" data-cat>Il mio gattino</button><small>Versione 1.${VERSION}</small>`);
 }
+// ---------- il mio gattino ----------
+const studio = new THREE.Scene(), studioCam = new THREE.PerspectiveCamera(30, 1, 0.1, 30);
+studio.background = new THREE.Color('#f3c9a5');
+lights(studio);
+box(studio, 2.2, 0.2, 2.2, '#e0a87c', 0, -0.1, 0);
+let model, turn = 0.35, drag = null, moodTime = 0;
+function dress() {
+  model?.group.removeFromParent();
+  model = catModel(myLook);
+  studio.add(model.group);
+  moodTime = 0.9;
+}
+function drawStudio(dt) {
+  if (!drag) turn += (0.35 - turn) * Math.min(1, dt * 2);
+  animate(model, { x: 0, z: 0, dx: Math.sin(turn), dz: Math.cos(turn) }, false, dt);
+  moodTime -= dt;
+  const hop = moodTime > 0;
+  if (hop) model.body.position.y += Math.abs(Math.sin(moodTime * 7)) * 0.12;
+  for (const i of [0, 1]) {
+    if (hop) moveHand(model, i, (i ? 1 : -1) * 0.38, 1.05, 0.12, Math.min(1, dt * 14));
+    else if (i && clock % 6 < 1.5) moveHand(model, 1, 0.42 + Math.sin(clock * 14) * 0.08, 1.1, 0.12, Math.min(1, dt * 14));
+    else relaxed(model, i, 0, Math.min(1, dt * 14));
+  }
+  const w = innerWidth, h = innerHeight;
+  studioCam.aspect = w / h;
+  studioCam.position.set(0, 1.4, 4.5); studioCam.lookAt(0, 0.82, 0);
+  studioCam.setViewOffset(w, h, w * 0.27, 0, w, h); // il gattino a sinistra, le scelte a destra
+  renderer.render(studio, studioCam);
+}
+function editor() {
+  setMode('cat', `<div id="panel"><header><h2>Il tuo gattino</h2><button class="go alt" data-random>A caso</button><button class="go" data-done>Fatto!</button></header><div id="choices"></div></div>`);
+  choices();
+  dress();
+}
+function choices() {
+  $('choices').innerHTML = Object.entries(CHOICES).map(([k, c]) => `<div class="pick"><span>${c.label}</span><div>${(c.colors ?? Object.keys(c.names)).map((v) =>
+    `<button data-set="${k}" data-value="${v}" class="${c.colors ? 'dot' : 'chip'}${myLook[k] === v ? ' on' : ''}" ${c.colors ? `style="background:${v}" aria-label="${c.label} ${v}"` : ''}>${c.colors ? '' : c.names[v]}</button>`).join('')}</div></div>`).join('');
+}
+$('menu').addEventListener('pointerdown', (e) => { if (mode === 'cat' && !e.target.closest('#panel')) drag = { id: e.pointerId, x: e.clientX, turn }; });
+addEventListener('pointermove', (e) => { if (drag?.id === e.pointerId) turn = drag.turn + (e.clientX - drag.x) * 0.012; });
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, (e) => { if (drag?.id === e.pointerId) drag = null; });
+
 function play(i) { load(i); setMode('play'); toast(LEVELS[i].hint, 4500); }
 function pause() {
   if (mode !== 'play') return;
@@ -327,7 +457,7 @@ function pause() {
 function finish() {
   const stars = game.stars(), old = save[levelIndex] ?? { stars: 0, score: 0 };
   save[levelIndex] = { stars: Math.max(stars, old.stars), score: Math.max(game.score, old.score) };
-  try { localStorage.setItem(SAVE, JSON.stringify(save)); } catch { /* memoria non disponibile */ }
+  write(SAVE, save);
   const next = LEVELS[levelIndex + 1] && save[levelIndex].stars > 0;
   setMode('over', `<h1>${stars ? 'Turno finito!' : 'Riproviamo?'}</h1>${starRow(stars, 'big')}<div>Punti: ${game.score} · Gattini felici: ${game.delivered} · Andati via: ${game.failed}${stars < 3 ? `<br>Prossima stella a ${game.level.stars[stars]} punti` : ''}</div>
     <div class="row">${next ? `<button class="go" data-play="${levelIndex + 1}">Prossimo bar</button>` : ''}<button class="go ${next ? 'alt' : ''}" data-play="${levelIndex}">Rigioca</button><button class="go alt" data-menu>Menu</button></div>`);
@@ -337,6 +467,13 @@ $('menu').addEventListener('click', (e) => {
   if (!b || b.disabled) return;
   if (b.dataset.play) play(+b.dataset.play);
   else if ('resume' in b.dataset) setMode('play');
+  else if ('cat' in b.dataset) editor();
+  else if (b.dataset.set || 'random' in b.dataset) {
+    myLook = b.dataset.set ? { ...myLook, [b.dataset.set]: b.dataset.value } : randomLook();
+    tone(620, 0.06, 'triangle', 0.1, 780);
+    const top = $('choices').scrollTop; choices(); $('choices').scrollTop = top;
+    dress();
+  } else if ('done' in b.dataset) { write(LOOK, myLook); meow(1.3); load(levelIndex); menu(); }
   else menu();
 });
 $('pause').addEventListener('click', pause);
@@ -382,7 +519,7 @@ const axis = (a, b, c, d) => (keys.has(a) || keys.has(b) ? 1 : 0) - (keys.has(c)
 // ---------- ciclo ----------
 makeIcons();
 load(0);
-menu();
+if (read(LOOK)) menu(); else editor(); // la prima volta si crea il gattino
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
   const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
@@ -394,4 +531,4 @@ renderer.setAnimationLoop((now) => {
   }
   draw(dt);
 });
-window.__bar = { get game() { return game; }, play };
+window.__bar = { editor, get game() { return game; }, play };
